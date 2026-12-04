@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EcoColeta — Painel do Administrador (GPS & Rota)</title>
+
+  <!-- Fontes e Ícones -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#16a34a">
+<link rel="apple-touch-icon" href="img/logoreciclo.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+  <!-- Estilo Separado -->
+  <link rel="stylesheet" href="admin.css" />
+</head>
+<body>
+  <div class="admin-app">
+
+    <!-- MENU LATERAL -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">
+          <i class="fa-solid fa-recycle"></i>
+        </div>
+        <div>
+          <h1>EcoColeta</h1>
+          <span>Painel do Admin</span>
+        </div>
+      </div>
+
+      <nav class="side-nav">
+        <button class="nav-btn active" data-section="sec-mapa">
+          <i class="fa-solid fa-map-location-dot"></i>
+          <span>Mapa & Rota GPS</span>
+        </button>
+        <button class="nav-btn" data-section="sec-pedidos">
+          <i class="fa-solid fa-trash-can"></i>
+          <span>Pedidos da Cidade</span>
+        </button>
+        <button class="nav-btn" data-section="sec-resumo">
+          <i class="fa-solid fa-chart-pie"></i>
+          <span>Resumo Operacional</span>
+        </button>
+      </nav>
+
+      <div class="fleet-card">
+        <span class="status-dot"></span>
+        <div>
+          <strong>Caminhão 01</strong>
+          <small id="statusOperacao">Aguardando rota</small>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ÁREA PRINCIPAL -->
+    <main class="main-area">
+
+      <!-- BARRA SUPERIOR: INDICADORES DA CIDADE E CONTROLES DE ROTA -->
+      <header class="top-header">
+        <div class="header-title">
+          <h2>Controle de Coleta da Cidade</h2>
+          <p id="subtituloData">02/12/2026 • Pedidos ativos e navegação GPS</p>
+        </div>
+
+        <div class="metrics-bar">
+          <div class="metric">
+            <span>Total na cidade</span>
+            <strong id="countTotal" class="c-blue">0</strong>
+          </div>
+          <div class="divider"></div>
+          <div class="metric">
+            <span>Pendentes / Rota</span>
+            <strong id="countPendentes" class="c-amber">0</strong>
+          </div>
+          <div class="divider"></div>
+          <div class="metric">
+            <span>Concluídos</span>
+            <strong id="countConcluidos" class="c-green">0</strong>
+          </div>
+        </div>
+
+        <div class="route-actions">
+          <button id="btnGerarRota" class="btn-primary">
+            <i class="fa-solid fa-route"></i>
+            <span>Gerar Rota</span>
+          </button>
+          <button id="btnSimular" class="btn-secondary" disabled>
+            <i class="fa-solid fa-play"></i>
+            <span>Simular GPS</span>
+          </button>
+          <button id="btnLimparRota" class="btn-icon" title="Limpar rota">
+            <i class="fa-solid fa-rotate-left"></i>
+          </button>
+        </div>
+      </header>
+
+      <!-- BANNER GPS SUPERIOR (Aparece ao gerar rota) -->
+      <div id="gpsBanner" class="gps-banner hidden">
+        <div class="gps-icon">
+          <i class="fa-solid fa-compass"></i>
+        </div>
+        <div class="gps-text">
+          <small>PRÓXIMA PARADA NO TRAJETO</small>
+          <strong id="gpsProximaRua">—</strong>
+          <span id="gpsDetalhes">—</span>
+        </div>
+        <div class="gps-stats">
+          <div>
+            <strong id="gpsDistancia">-- km</strong>
+            <small>Distância</small>
+          </div>
+          <div>
+            <strong id="gpsTempo">-- min</strong>
+            <small>Tempo est.</small>
+          </div>
+        </div>
+      </div>
+
+      <!-- SEÇÃO 1: MAPA GPS + PAINEL LATERAL DE PONTOS E ROTA -->
+      <section id="sec-mapa" class="section active map-section">
+        <div class="floating-panel">
+          <div class="panel-top">
+            <h3>Pontos de Coleta</h3>
+            <select id="filtroStatus" class="select-filter">
+              <option value="todos">Todos</option>
+              <option value="Pendente">Pendente</option>
+              <option value="Em coleta">Em coleta</option>
+              <option value="Concluído">Concluído</option>
+            </select>
+          </div>
+
+          <!-- Sequência de onde o caminhão deve passar -->
+          <div id="ordemRotaBox" class="ordem-rota-box hidden">
+            <h4><i class="fa-solid fa-list-ol"></i> Onde o caminhão deve passar:</h4>
+            <ol id="listaOrdemRota"></ol>
+          </div>
+
+          <!-- Lista dos pontos da cidade -->
+          <div id="listaPontosMapa" class="points-scroll"></div>
+        </div>
+
+        <div id="map"></div>
+      </section>
+
+      <!-- SEÇÃO 2: TABELA / LISTA COMPLETA DE PEDIDOS DA CIDADE -->
+      <section id="sec-pedidos" class="section table-section">
+        <div class="box-card">
+          <div class="box-header">
+            <h3>Todos os Pedidos de Coleta da Cidade</h3>
+            <button id="btnNovoPontoRapido" class="btn-small">
+              <i class="fa-solid fa-plus"></i> Adicionar Ponto
+            </button>
+          </div>
+          <div id="listaCompletaPedidos" class="orders-grid"></div>
+        </div>
+      </section>
+
+      <!-- SEÇÃO 3: RESUMO OPERACIONAL -->
+      <section id="sec-resumo" class="section table-section">
+        <div class="box-card">
+          <h3>Resumo da Operação na Cidade</h3>
+          <div class="summary-cards">
+            <div class="summary-item">
+              <span>Pedidos Cadastrados</span>
+              <strong id="resumoTotal">0</strong>
+            </div>
+            <div class="summary-item">
+              <span>Em Coleta Agora</span>
+              <strong id="resumoEmColeta">0</strong>
+            </div>
+            <div class="summary-item">
+              <span>Coletas Concluídas</span>
+              <strong id="resumoConcluido">0</strong>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- MODAL NOVO PONTO -->
+  <div id="modalPonto" class="modal hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>Novo Ponto de Coleta</h3>
+        <button id="btnFecharModal" class="close-btn">&times;</button>
+      </div>
+      <form id="formNovoPonto" class="modal-form">
+        <label>
+          Rua e Número
+          <input type="text" id="campoRua" required placeholder="Ex: Rua das Acácias, 320" />
+        </label>
+        <label>
+          Bairro
+          <input type="text" id="campoBairro" required placeholder="Ex: Centro" />
+        </label>
+        <label>
+          Tipo de Resíduo
+          <select id="campoTipo">
+            <option value="Reciclável Geral">Reciclável Geral</option>
+            <option value="Entulho / Volumosos">Entulho / Volumosos</option>
+            <option value="Resíduos Orgânicos">Resíduos Orgânicos</option>
+            <option value="Eletrônicos">Eletrônicos</option>
+          </select>
+        </label>
+        <button type="submit" class="btn-primary">Salvar Pedido</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast de aviso -->
+  <div id="toast" class="toast">
+    <i class="fa-solid fa-circle-check"></i>
+    <span id="toastMsg">Pronto!</span>
+  </div>
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Script Separado -->
+ <script type="module" src="admin.js"></script>
+</body>
+</html>
