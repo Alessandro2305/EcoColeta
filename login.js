@@ -1,28 +1,42 @@
 import { entrarNoSistema } from "./auth.js";
 
 const formLogin = document.getElementById("formLogin");
+const emailInput = document.getElementById("loginEmail");
+const senhaInput = document.getElementById("loginSenha");
 const feedback = document.getElementById("loginFeedback");
+const submitBtn = formLogin?.querySelector('button[type="submit"]');
+
+function setFeedback(message, color = "#94a3b8") {
+  if (!feedback) return;
+  feedback.style.color = color;
+  feedback.textContent = message;
+}
 
 formLogin?.addEventListener("submit", async (event) => {
   event.preventDefault();
 
-  const email = document.getElementById("loginEmail").value.trim();
-  const senha = document.getElementById("loginSenha").value;
+  const email = emailInput?.value.trim() ?? "";
+  const senha = senhaInput?.value ?? "";
 
-  if (feedback) {
-    feedback.style.color = "#94a3b8";
-    feedback.textContent = "Entrando...";
+  if (!email || !senha) {
+    setFeedback("Preencha e-mail e senha.", "#f59e0b");
+    return;
   }
+
+  if (submitBtn) submitBtn.disabled = true;
+  setFeedback("Entrando...", "#94a3b8");
 
   try {
     const conta = await entrarNoSistema(email, senha);
-    window.location.href = conta.role === "admin" ? "admin.html" : "usuario.html";
+    const destino = conta?.role === "admin" ? "admin.html" : "usuario.html";
+    window.location.href = destino;
   } catch (erro) {
+    const mensagem = `Falha no login: ${erro?.message || "erro inesperado."}`;
     if (feedback) {
-      feedback.style.color = "#f59e0b";
-      feedback.textContent = "Falha no login: " + erro.message;
+      setFeedback(mensagem, "#f59e0b");
     } else {
-      alert("Falha no login: " + erro.message);
+      alert(mensagem);
     }
+    if (submitBtn) submitBtn.disabled = false;
   }
 });

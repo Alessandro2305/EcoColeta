@@ -5,15 +5,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>EcoColeta - Cidadão</title>
-<link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#16a34a">
-<link rel="apple-touch-icon" href="img/logoreciclo.png">
-<meta name="apple-mobile-web-app-capable" content="yes">
-    <!-- Ícones do FontAwesome -->
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#16a34a">
+    <link rel="apple-touch-icon" href="img/logoreciclo.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-
-    <!-- Estilos Customizados -->
-
     <link rel="stylesheet" href="usuario.css">
 </head>
 
@@ -21,33 +17,40 @@
 
     <!-- Estrutura do Telemóvel -->
     <div class="phone-frame">
-
         <!-- 1. Cabeçalho Principal -->
-        <header class="app-header">
 
-            <div class="avatar-box">
-                <div class="avatar">
-                    <span class="online"></span>
-                </div>
+        <div class="header">
+            <header class="app-header">
+                <div class="avatar-box">
+                    <div class="avatar">
+                        <span class="online"></span>
+                    </div>
 
-                <div class="user-location">
-                    <h2 id="header-nome">Alessandro Mançano</h2>
-                    <div class="user-info">
-                        <i class="fa-solid fa-location-dot"></i>
-                        <span id="header-endereco">Rua Rio Ivai, 157</span>
-                        <div class="icone-endereco">
-                            <i class="fa-solid fa-chevron-down text-[10px] text-eco-green ml-1.5"></i>
+                    <div class="user-location">
+                        <h2 id="header-nome">Alessandro Mançano</h2>
+                        <div class="user-info">
+                            <i class="fa-solid fa-location-dot"></i>
+                            <span id="header-endereco">Rua Rio Ivai, 157</span>
+                            <div class="icone-endereco">
+                                <i class="fa-solid fa-handshake"></i>
+                            </div>
                         </div>
                     </div>
                 </div>
-            </div>
 
-            <div class="logo">
-                <img src="img/logoreciclo.png" alt="">
-                <span>EcoColeta</span>
-            </div>
+                <div class="btn-sair-usuariotopo">
+                    <div class="finalizado" style="width: 100%;">
+                        <button type="button" onclick="sairDoSistema()">
+                            <i class="fa-solid fa-arrow-right-from-bracket"></i>Encerrar Sessão
+                        </button>
+                    </div>
+                </div>
+            </header>
 
-        </header>
+            <p>Cidade mais limpa, Vida melhor</p>
+        </div>
+
+        <div class="loader"></div>
 
         <!-- 2. Conteúdo das Telas (Views) -->
         <main class="app-content">
@@ -55,65 +58,87 @@
             <!-- TELA 1: INÍCIO -->
             <section id="screen-home" class="screen active">
 
+                <div class="calendar-widget">
+                    <div class="calendar-header">
+                        <button class="nav-arrow" id="prev-week" aria-label="Semana Anterior">
+                            <span class="arrow-left"></span>
+                        </button>
+                        <h2 id="month-year"></h2>
+                        <button class="nav-arrow" id="next-week" aria-label="Próxima Semana">
+                            <span class="arrow-right"></span>
+                        </button>
+                    </div>
+
+                    <div class="calendar-week" id="calendar-week"></div>
+                </div>
+
                 <div class="glass-card main-banner">
+
+                    <h2 class="title-recolha">Próxima Recolha</h2>
                     <div class="banner-header">
                         <div>
                             <span class="today">
-                                <i class="fa-regular fa-clock"></i> Hoje na sua rua
+                                <i class="fa-regular fa-clock"></i>Hoje na sua rua<i class="fa-solid fa-truck-fast"></i>
                             </span>
-                            <h2>Próxima Recolha</h2>
                         </div>
+
                         <div class="icon-bg">
-                            <img src="img/caminhao.png" alt="">
+                            <img src="img/iconhome.png" alt="">
                         </div>
                     </div>
 
                     <div class="schedules-list">
                         <!-- Horário Lixo Comum -->
                         <div class="schedule-item">
-                            <div class="schedule-info">
+                            <div class="icon-info">
                                 <i class="fa-solid fa-trash icon-trash"></i>
                                 <div>
-                                    <p class="schedule-title">Lixo Comum / Indiferenciado</p>
+                                    <p class="schedule-title">Lixo Comum</p>
                                     <p class="schedule-time">Hoje às 19:30</p>
                                 </div>
                             </div>
-                            <span class="badge-status status-confirmed">Confirmado</span>
+                            <span class="badge-status status-confirmed">Confirmado <i
+                                    class="fa-solid fa-check"></i></span>
                         </div>
 
                         <!-- Horário Reciclagem -->
                         <div class="schedule-item">
-                            <div class="schedule-info">
+                            <div class="icon-info">
                                 <i class="fa-solid fa-box-archive icon-recycle"></i>
                                 <div>
                                     <p class="schedule-title">Reciclagem (Embalagens/Papel)</p>
                                     <p class="schedule-time">Amanhã às 08:00</p>
                                 </div>
                             </div>
-                            <span class="badge-status status-tomorrow">Amanhã</span>
+                            <span class="badge-status status-tomorrow">Amanhã <i class="fa-solid fa-check"></i></span>
                         </div>
                     </div>
                 </div>
 
                 <!-- Botões de Ação Rápida -->
-                <h3 class="section-title">SERVIÇOS DISPONIVEIS</h3>
+                <h3 class="section-title">SERVIÇOS DISPONÍVEL</h3>
 
                 <div class="actions-grid">
-                    <button class="action-btn" onclick="goToScreen('screen-request')">
-                        <div class="icon-circle"><i class="fa-solid fa-calendar-plus"></i></div>
-                        <span>Agendar Coleta</span>
-                    </button>
 
-                    <button class="action-btn" onclick="goToScreen('screen-history')">
-                        <div class="icon-circle"><i class="fa-solid fa-clock-rotate-left"></i></div>
-                        <span>Meus Pedidos</span>
-                    </button>
-
-                    <button id="btnAbrir" class="action-btn" onclick="goToScreen('screen-reportar')">
-                        <div class="icon-circle">
-                            <i class="fa-solid fa-triangle-exclamation text-xl"></i>
+                    <button type="button" class="btn-agenda" onclick="goToScreen('screen-request')">
+                        <div class="btn-content">
+                            <img src="img/calendario.png" alt="">
+                            <span>Agendar Coleta</span>
                         </div>
-                        <span>Reportar Lixo na Rua</span>
+                    </button>
+
+                    <button class="btn-pedido" onclick="goToScreen('screen-history')">
+                        <div class="btn-content">
+                            <img src="img/pedidos.png" alt="">
+                            <span>Meus Pedidos</span>
+                        </div>
+                    </button>
+
+                    <button id="btnAbrir" class="btn-reportar" onclick="goToScreen('screen-reportar')">
+                        <div class="btn-content">
+                            <img src="img/atendente.png" alt="">
+                            <span>Reportar Lixo</span>
+                        </div>
                     </button>
                 </div>
 
@@ -153,45 +178,58 @@
                 <form id="coletaForm" onsubmit="salvarPedido(event)">
 
                     <div class="info-coleta">
-                        <label for="tiporesiduo">Tipo de Resíduo:</label>
+                        <label for="title-tiporesiduo">Tipo de resíduos<i class="fa-brands fa-envira"></i></label>
                         <div class="tiporesiduo">
                             <button type="button" onclick="ativarBotao()">
-                                <i class="fa-solid fa-couch text-eco-green"></i>
+                                <img src="img/papel.png" alt="">
+                                <span class="text-xs font-medium text-white">Papel</span>
+                            </button>
+
+                            <button type="button" onclick="ativarBotao()">
+                                <img src="img/plastico.png" alt="">
+                                <span class="text-xs font-medium text-white">Plástico</span>
+                            </button>
+
+                            <button type="button" onclick="ativarBotao()">
+                                <img src="img/vidro.png" alt="">
+                                <span class="text-xs font-medium text-white">Vidro</span>
+                            </button>
+
+                            <button type="button" onclick="ativarBotao()">
+                                <img src="img/metal.png" alt="">
+                                <span class="text-xs font-medium text-white">Metal</span>
+                            </button>
+
+                            <button type="button" onclick="ativarBotao()">
+                                <img src="img/eletronico.png" alt="">
+                                <span class="text-xs font-medium text-white">Eletrónico</span>
+                            </button>
+
+                            <button type="button" onclick="ativarBotao()">
+                                <img src="img/madeira.png" alt="">
+                                <span class="text-xs font-medium text-white">Madeira</span>
+                            </button>
+
+                            <button type="button" onclick="ativarBotao()">
+                                <img src="img/radioativo.png" alt="">
+                                <span class="text-xs font-medium text-white">Radioativos</span>
+                            </button>
+
+                            <button type="button" onclick="ativarBotao()">
+                                <img src="img/organico.png" alt="">
                                 <span class="text-xs font-medium text-white">Orgânico</span>
                             </button>
 
                             <button type="button" onclick="ativarBotao()">
-                                <i class="fa-solid fa-couch text-eco-green"></i>
-                                <span class="text-xs font-medium text-white">Móveis</span>
-                            </button>
-
-
-                            <button type="button" onclick="ativarBotao()">
-                                <i class="fa-solid fa-tv text-eco-green"></i>
-                                <span class="text-xs font-medium text-white">Eletrónicos</span>
-                            </button>
-
-                            <button type="button" onclick="ativarBotao()">
-                                <i class="fa-solid fa-trowel-bricks text-eco-green"></i>
-                                <span class="text-xs font-medium text-white">Entulho</span>
-                            </button>
-
-                            <button type="button" onclick="ativarBotao()">
-                                <i class="fa-solid fa-leaf text-eco-green"></i>
+                                <img src="img/jardim.png" alt="">
                                 <span class="text-xs font-medium text-white">Jardim</span>
                             </button>
-
-                            <button type="button" onclick="ativarBotao()">
-                                <i class="fa-solid fa-crop-simple"></i>
-                                <span class="text-xs font-medium text-white">Metal</span>
-                            </button>
-
                         </div>
                     </div>
 
                     <div class="input-group">
-                        <label for="dataPreferencia">Data Disponivel:</label>
-                        <input type="date" id="dataPreferencia" required>
+                        <label for="campo-data">Data Disponível:</label>
+                        <input type="date" id="campo-data" required>
                     </div>
 
                     <div class="input-group">
@@ -303,7 +341,7 @@
                     <label for="usuario">MEUS DADOS:</label>
 
                     <div class="usuario">
-                        <p><i class="fa-solid fa-user"></i>Endereço Cadastrado</p>
+                        <p><i class="fa-solid fa-user"></i>Nome Completo</p>
                         <input type="text" name="nome" id="nome" placeholder="Nome Completo">
                     </div>
 
@@ -316,14 +354,13 @@
                         <p><i class="fa-solid fa-location-dot"></i>Rua Cadastrado</p>
                         <input type="text" name="endereco" id="endereco" placeholder="Rua">
                     </div>
-                    <button type="button" id="btnSalvarPerfil" class="btn-usuario"><i
-                            class="fa-solid fa-check"></i>Salvar Alterações</button>
 
+                    <button type="button" id="btnSalvarPerfil" class="btn-usuario"><i class="fa-solid fa-check"></i>Salvar Alterações</button>
                 </div>
 
                 <div class="btn-sair-usuario">
                     <div class="finalizado" style="width: 100%;">
-                        <button type="button" onclick="sairDoSistema()">
+                        <button type="button" onclick="sairDoapp()">
                             <i class="fa-solid fa-arrow-right-from-bracket"></i>Encerrar Sessão
                         </button>
                     </div>

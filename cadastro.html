@@ -22,32 +22,47 @@
     <form class="form-cadastro" id="formCadastro">
         <div class="input-box">
             <i class="fa-solid fa-user"></i>
-            <input type="text" id="name" name="name" placeholder="Nome completo" required>
-        </div>
-
-        <div class="input-box">
-            <i class="fa-solid fa-id-card"></i>
-            <input type="text" id="cpf" name="cpf" placeholder="CPF" required>
+            <input type="text" id="name" name="name" placeholder="ex: Alessandro Mançano" required>
         </div>
 
         <div class="input-box">
             <i class="fa-solid fa-envelope"></i>
-            <input type="email" id="email" name="email" placeholder="E-mail" required>
+            <input type="email" id="email" name="email" placeholder="ex: alessandro-mancano@gmail.com"
+                autocomplete="email" required>
         </div>
 
-        <div class="input-box">
-            <i class="fa-solid fa-mobile-screen-button"></i>
-            <input type="tel" id="telefone" name="telefone" placeholder="Telefone" required>
+        <div class="iput-caixa">
+            <div class="input-box">
+                <i class="fa-solid fa-id-card"></i>
+                <input type="number" id="cpf" name="cpf" placeholder="CPF 000.000.000-00" required>
+            </div>
+
+            <div class="input-box">
+                <i class="fa-solid fa-mobile-screen-button"></i>
+                <input type="tel" id="telefone" name="telefone" placeholder="( DD ) 0 0000-0000" required>
+            </div>
         </div>
 
         <div class="input-box">
             <i class="fa-solid fa-location-dot"></i>
-            <input type="text" id="endereco" name="endereco" placeholder="Endereço" required>
+            <input type="text" id="endereco" name="endereco" placeholder="ex: Rua Rio ivai" required>
+        </div>
+
+        <div class="iput-caixa">
+            <div class="input-box">
+                <i class="fa-solid fa-earth-americas"></i>
+                <input type="number" id="cep" name="cep" placeholder="CEP 87820-000" required>
+            </div>
+
+            <div class="input-box">
+                <i class="fa-solid fa-house"></i>
+                <input type="number" id="numerocasa" name="numerocasa" placeholder="ex: 1234" required>
+            </div>
         </div>
 
         <div class="input-box">
             <i class="fa-solid fa-lock"></i>
-            <input type="password" id="senha" name="senha" placeholder="Senha" required>
+            <input type="password" id="senha" name="senha" placeholder="Senha minimo 6 caractares" required>
         </div>
 
         <div class="input-box">
@@ -55,13 +70,19 @@
             <input type="password" id="confirmasenha" name="confirmasenha" placeholder="Confirma senha" required>
         </div>
 
-        <button type="submit" class="btn-primary">Cadastrar</button>
+        <div class="flex-row">
+            <div><input type="radio" required /><label>Li e estou de acordo com o Termos e condições de uso e Politicas
+                    de Privacidade</label></div>
+        </div>
 
-        <p id="cadastroFeedback" style="font-size: 12px; margin-top: 8px; min-height: 16px;"></p>
+        <p id="cadastroFeedback"></p>
+        
+        <div class="btn">
+            <button type="submit" class="btn-primary">Cadastrar</button>
+            <a href="login.html" id="toLogin" class="btn-voltar">VOLTAR</a>
+        </div>
 
         <h3>Ao criar a conta, você concorda em usar a plataforma de forma responsável.</h3>
-
-        <p class="toggle-auth">Já tem uma conta? <a href="login.html" id="toLogin">Entrar</a></p>
 
         <h6>Seus dados são usados para organizar as solicitações de coleta.</h6>
     </form>

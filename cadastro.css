@@ -4,9 +4,14 @@
 :root {
     --bg-dark: #0a1017;
     --bg-card: #121d28;
+    --bg-card-transparente: #121d289a;
+    --bg-transparente: #121d28e3;
+    --bg-card-verde: #138f03dc;
     --bg-input: #1a2736;
     --accent-green: #00d26a;
     --accent-amber: #f59e0b;
+    --accent-blue: #93c5fd;
+    --accent-red: #f50b0b;
     --text-white: #ffffff;
     --text-gray: #94a3b8;
     --border-color: #223347;
@@ -24,23 +29,30 @@ body {
     font-family: 'Inter', sans-serif;
     background: url(img/fundo.jpg);
     background-size: cover;
+    background-repeat: no-repeat;
     font-size: 14px;
     min-height: 100vh;
     width: 100%;
-    gap: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
     color: var(--text-white);
-    padding: 20px;
+    padding: 24px 20px;
 }
 
 .header {
     display: flex;
     align-items: center;
     flex-direction: column;
-    margin-top: 60px;
+    text-align: center;
+    margin-bottom: 8px;
 }
 
 .header img {
-    width: 120px;
+    width: 90px;
+    height: auto;
+    filter: drop-shadow(0 4px 12px rgba(0, 210, 106, 0.25));
 }
 
 .header h1 {
@@ -58,105 +70,223 @@ body {
     margin-top: 5px;
 }
 
-/* ==================== LOGIN ==================== */
+/* ==================== CADASTRO ==================== */
 
 .form-cadastro {
     width: 100%;
+    max-width: 390px;
     display: flex;
-    align-items: center;
-    justify-content: center;
     flex-direction: column;
     gap: 10px;
-    margin-top: 20px;
+    color: var(--text-white);
+}
+
+.iput-caixa {
+    display: flex;
+    gap: 10px;
 }
 
 .input-box {
     width: 100%;
-    border-radius: 8px;
+    border-radius: 12px;
     position: relative;
     display: flex;
     align-items: center;
-    color: #ffffff;
+    color: var(--text-white);
 }
 
 .input-box i {
     position: absolute;
-    left: 20px;
-    color: var(--text-secondary);
-    font-size: 14px;
+    left: 16px;
+    font-size: 15px;
+    color: var(--text-gray);
+    pointer-events: none;
+    transition: color 0.2s ease;
 }
 
 .input-box input {
     width: 100%;
-    height: 50px;
-    padding-left: 50px;
-    background: var(--bg-card);
+    height: 48px;
+    padding: 0 16px 0 46px;
+    background: var(--bg-transparente);
     border: 1px solid var(--border-color);
-    border-radius: 10px;
-    color: var(--text-gray);
-    font-size: 15px;
+    border-radius: 7px;
+    color: var(--text-white);
     outline: none;
+    font-size: 15px;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
+
 
 .input-box input:focus {
     border-bottom: 4px solid var(--accent-green);
 }
 
+.input-box label {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    transform: translateY(-50%);
+    color: #fff;
+    font-size: 16px;
+    pointer-events: none;
+    transition: 0.15s ease;
+}
+
+.input-box input:focus~label,
+.input-box input:valid~label {
+    font-size: 0.8rem;
+    top: 10px;
+    transform: translateY(-120%);
+}
+
+/* Chrome, Edge, Safari e Opera */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+/* ==================== LEMBRAR SENHA ==================== */
+
+.flex-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 2px 0;
+}
+
+.flex-row>div {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.flex-row>div>input[type="radio"] {
+    accent-color: var(--accent-green);
+    width: 15px;
+    height: 15px;
+    cursor: pointer;
+}
+
+.flex-row>div>label {
+    font-size: 13px;
+    color: var(--text-white);
+    font-weight: 400;
+    cursor: pointer;
+}
+
+.span {
+    font-size: 15px;
+    color: var(--accent-green);
+    font-weight: 500;
+    cursor: pointer;
+    transition: opacity 0.2s ease;
+}
+
+.span:hover {
+    opacity: 0.85;
+    text-decoration: underline;
+}
+
+
+/* ==================== BOTAO ==================== */
+
+.btn {
+    display: flex;
+    gap: 10px;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    text-decoration: none;
+}
+
 .btn-primary {
     width: 100%;
-    height: 45px;
-    border-radius: 10px;
+    height: 50px;
+    border-radius: 7px;
     border: none;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 10px;
-    font-size: 16px;
-    font-weight: 600;
-    background: var(--accent-green);
-    color: var(--bg-dark);
+    font-size: 15px;
+    font-weight: 500;
+    letter-spacing: 1.5px;
+    background: var(--bg-card-verde);
+    color: var(--text-white);
     cursor: pointer;
     text-transform: uppercase;
-    transition: 0.2s;
+    transition: all 0.2s ease;
+    position: relative;
+    overflow: hidden;
+}
+
+.btn-primary:before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: -100%;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(to right, transparent 0%, rgba(255, 255, 255, 0.35) 50%, transparent 100%);
+    transition: left 0.5s ease;
+}
+
+.btn-primary:hover:before {
+    left: 100%;
+}
+
+.btn-primary:active {
+    transform: scale(0.98);
 }
 
 .btn-primary:hover {
-    background-color: #00b359;
-    box-shadow: 0 5px 15px rgba(0, 210, 106, 0.4);
-}
-
-a {
+    border: 1px solid var(--text-white);
+    background-color: var(--accent-green);
     color: #ffffff;
-    text-decoration: none;
-    font-weight: 500;
-    transition: color 0.2s ease;
+    box-shadow:
+        rgba(45, 35, 66, 0.3) 0 4px 8px,
+        rgba(45, 35, 66, 0.2) 0 7px 13px -3px,
+        #10a118 0 -3px 0 inset;
+    transform: translateY(-2px);
 }
 
-a:hover {
-    color: #79df7b;
-}
-
-.forgot-pass {
-    font-size: 11px;
-    color: var(--text-secondary);
-    text-decoration: none;
-    text-align: right;
-}
-
-.toggle-auth {
-    color: var(--text-secondary);
+#loginFeedback {
     text-align: center;
-    margin-top: 10px;
-    font-size: 15px;
+    margin-top: 0 !important;
 }
 
-.toggle-auth a {
-    color: var(--accent-green);
+/* ==================== CADASTRE ==================== */
+
+.btn-voltar {
     text-decoration: none;
-    font-weight: 600;
+    width: 100%;
+    height: 50px;
+    border-radius: 7px;
+    display: flex;
+    justify-content: center;
+    letter-spacing: 1.5px;
+    align-items: center;
+    font-weight: 500;
+    border: none;
+    outline: none;
+    background-color: var(--bg-transparente);
+    color: var(--text-white);
+    cursor: pointer;
+    transition: 0.2s ease-in-out;
 }
 
-h3{
+.btn-voltar:hover {
+    border: 1px solid var(--text-white);
+    filter: drop-shadow(0 4px 12px rgba(210, 0, 0, 0.25));
+    background: var(--accent-red);
+}
+
+/* ==================== JA TEM CONTA ==================== */
+
+h3 {
     text-align: center;
     font-size: 14px;
 }
@@ -205,4 +335,3 @@ h6 {
         transition: none;
     }
 }
-

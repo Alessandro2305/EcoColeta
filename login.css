@@ -4,9 +4,14 @@
 :root {
     --bg-dark: #0a1017;
     --bg-card: #121d28;
+    --bg-card-transparente: #121d289a;
+    --bg-transparente: #121d28e3;
+    --bg-card-verde: #138f03dc;
     --bg-input: #1a2736;
     --accent-green: #00d26a;
+    --accent-blue: #93c5fd;
     --accent-amber: #f59e0b;
+    --accent-red: #f50b0b;
     --text-white: #ffffff;
     --text-gray: #94a3b8;
     --border-color: #223347;
@@ -24,29 +29,39 @@ body {
     font-family: 'Inter', sans-serif;
     background: url(img/fundo.jpg);
     background-size: cover;
+    background-repeat: no-repeat;
     font-size: 14px;
     min-height: 100vh;
     width: 100%;
-    gap: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
     color: var(--text-white);
-    padding: 20px;
+    padding: 24px 20px;
 }
+
+/* ==================== FOTO E TITULO ==================== */
 
 .header {
     display: flex;
     align-items: center;
     flex-direction: column;
-    margin-top: 150px;
+    text-align: center;
+    margin-bottom: 8px;
 }
 
 .header img {
-    width: 120px;
+    width: 150px;
+    height: auto;
+    filter: drop-shadow(0 4px 12px rgba(0, 210, 106, 0.25));
 }
 
 .header h1 {
-    font-size: 50px;
+    font-size: 70px;
     margin-top: 20px;
     color: var(--text-white);
+    letter-spacing: -0.5px;
 }
 
 .header span {
@@ -63,131 +78,286 @@ body {
 
 .form-login {
     width: 100%;
+    max-width: 390px;
     display: flex;
-    align-items: center;
-    justify-content: center;
     flex-direction: column;
-    gap: 20px;
-    margin-top: 20px;
+    gap: 14px;
+    margin-top: 18px;
+    color: var(--text-white);
 }
 
 .input-box {
     width: 100%;
-    border-radius: 8px;
+    border-radius: 7px;
     position: relative;
     display: flex;
     align-items: center;
-    color: #ffffff;
+    color: var(--text-white);
 }
 
 .input-box i {
     position: absolute;
-    left: 20px;
-    color: var(--text-secondary);
-    font-size: 14px;
+    left: 16px;
+    font-size: 15px;
+    color: var(--text-gray);
+    pointer-events: none;
+    transition: color 0.2s ease;
 }
 
 .input-box input {
     width: 100%;
-    height: 50px;
-    padding-left: 50px;
-    background: var(--bg-card);
+    height: 48px;
+    padding: 0 16px 0 46px;
+    background: var(--bg-transparente);
     border: 1px solid var(--border-color);
-    border-radius: 10px;
-    color: var(--text-gray);
+    border-radius: 7px;
+    color: var(--text-white);
     font-size: 15px;
     outline: none;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .input-box input:focus {
     border-bottom: 4px solid var(--accent-green);
 }
 
+/* ==================== LEMBRAR SENHA ==================== */
+
+.flex-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 2px 0;
+}
+
+.flex-row>div {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.flex-row>div>input[type="radio"] {
+    accent-color: var(--accent-green);
+    width: 15px;
+    height: 15px;
+    cursor: pointer;
+}
+
+.flex-row>div>label {
+    font-size: 15px;
+    color: var(--text-gray);
+    font-weight: 400;
+    cursor: pointer;
+}
+
+.span {
+    font-size: 15px;
+    color: var(--accent-green);
+    font-weight: 500;
+    cursor: pointer;
+    transition: opacity 0.2s ease;
+}
+
+.span:hover {
+    opacity: 0.85;
+    text-decoration: underline;
+}
+
+/* ==================== BOTAO ==================== */
+
 .btn-login {
     width: 100%;
-    height: 45px;
-    border-radius: 10px;
+    height: 48px;
+    margin-top: 10px;
+    border-radius: 7px;
     border: none;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 10px;
-    font-size: 16px;
-    font-weight: 600;
-    background: var(--accent-green);
-    color: var(--bg-dark);
+    font-size: 15px;
+    font-weight: 500;
+    letter-spacing: 1.5px;
+    background: var(--bg-card-verde);
+    color: var(--text-white);
     cursor: pointer;
     text-transform: uppercase;
-    transition: 0.2s;
+    transition: all 0.2s ease;
+    position: relative;
+    overflow: hidden;
+}
+
+.btn-login:before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: -100%;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(to right, transparent 0%, rgba(255, 255, 255, 0.35) 50%, transparent 100%);
+    transition: left 0.5s ease;
+}
+
+.btn-login:hover:before {
+    left: 100%;
+}
+
+.btn-login:active {
+    transform: scale(0.98);
 }
 
 .btn-login:hover {
-    background-color: #00b359;
-    box-shadow: 0 5px 15px rgba(0, 210, 106, 0.4);
-}
-
-a {
+    background-color: var(--accent-green);
     color: #ffffff;
-    text-decoration: none;
-    font-weight: 500;
-    transition: color 0.2s ease;
+    box-shadow:
+        rgba(45, 35, 66, 0.3) 0 4px 8px,
+        rgba(45, 35, 66, 0.2) 0 7px 13px -3px,
+        #10a118 0 -3px 0 inset;
+    transform: translateY(-2px);
 }
 
-a:hover {
-    color: #79df7b;
-}
-
-.forgot-pass {
-    font-size: 11px;
-    color: var(--text-secondary);
-    text-decoration: none;
-    text-align: right;
-}
-
-.toggle-auth {
-    color: var(--text-secondary);
+#loginFeedback {
     text-align: center;
-    margin-top: 10px;
-    font-size: 15px;
+    margin-top: 0 !important;
 }
 
-.toggle-auth a {
-    color: var(--accent-green);
+/* ==================== CADASTRE ==================== */
+
+.btn-cadastro {
+    display: flex;
+    gap: 10px;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    margin-top: -15px;
     text-decoration: none;
-    font-weight: 600;
 }
+
+.btn-conta {
+    text-decoration: none;
+    width: 100%;
+    height: 50px;
+    border-radius: 7px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-weight: 500;
+    letter-spacing: 1.5px;
+    border: none;
+    outline: none;
+    background-color: var(--bg-card-verde);
+    color: var(--text-white);
+    cursor: pointer;
+    transition: 0.2s ease-in-out;
+}
+
+.btn-conta:hover {
+    border: 1px solid var(--text-white);
+    filter: drop-shadow(0 4px 12px rgba(0, 210, 106, 0.25));
+}
+
+/* ==================== SAIR ==================== */
+
+.btn-sair {
+    width: 100%;
+    height: 50px;
+    border-radius: 7px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    letter-spacing: 1.5px;
+    font-weight: 500;
+    border: none;
+    background-color: var(--bg-transparente);
+    color: var(--text-white);
+    cursor: pointer;
+    transition: 0.2s ease-in-out;
+}
+
+.btn-sair:hover {
+    border: 1px solid var(--text-white);
+    filter: drop-shadow(0 4px 12px rgba(210, 0, 0, 0.25));
+    background: var(--accent-red);
+}
+
+/* ==================== FRASE ==================== */
 
 h6 {
     margin-top: 10px;
     font-size: 14px;
     font-weight: 100;
     text-align: center;
-    border-top: 2px solid rgba(255, 255, 255, 0.14);
-    margin-bottom: 10px;
+    border-top: 1px solid var(--text-gray);
     padding: 10px;
+}
+
+/* ==================== DIVISOR ==================== */
+
+.ou {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--text-gray);
+    width: 100%;
+    margin: 4px 0;
+}
+
+.ou::before,
+.ou::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background-color: var(--text-gray);
+}
+
+/* ==================== BOTAO GOOGLE E APPLE ==================== */
+
+.btn {
+    width: 100%;
+    height: 50px;
+    border-radius: 7px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-weight: 500;
+    gap: 10px;
+    border: 1px solid #333;
+    background-color: var(--bg-card-transparente);
+    color: var(--text-white);
+    cursor: pointer;
+    transition: 0.2s ease-in-out;
+}
+
+.btn:hover {
+    border: 1px solid var(--accent-green);
+    filter: drop-shadow(0 4px 12px rgba(0, 210, 106, 0.25));
+}
+
+.btn.apple svg path {
+    fill: var(--text-white);
 }
 
 /* ==================== RESPONSIVIDADE ==================== */
 
 @media (max-width: 480px) {
     body {
-        gap: 18px;
-        padding: 25px 16px;
+        padding: 20px 16px;
         background-attachment: scroll;
     }
 
-    .form {
-        max-width: 100%;
-        padding: 24px 20px;
-        gap: 16px;
+    .header img {
+        width: 106px;
     }
 
-    .input-box {
-        height: 48px;
+    .header h1 {
+        font-size: 45px;
     }
 
-    button {
-        min-height: 47px;
+    .form-login {
+        gap: 12px;
     }
 }
 
