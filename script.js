@@ -1044,7 +1044,24 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   document
     .querySelectorAll("#screen-agendar form, #screen-reportar form")
-    .forEach((form) => form.addEventListener("submit", salvarPedido));
+    .forEach((form) => {
+      form.addEventListener("submit", async (event) => {
+        if (usuarioAtual?.id && (!perfilAtual || !perfilAtual.cidade_ibge)) {
+          const cepCampo = document.getElementById("cep")?.value.trim() || perfilAtual?.cep;
+          const dadosCep = await buscarDadosPorCep(cepCampo);
+          if (dadosCep) {
+            perfilAtual = {
+              ...(perfilAtual || {}),
+              cep: dadosCep.cep,
+              cidade: dadosCep.cidade,
+              uf: dadosCep.uf,
+              cidade_ibge: dadosCep.cidade_ibge
+            };
+          }
+        }
+        await salvarPedido(event);
+      });
+    });
 
   document.getElementById("formPerfil")?.addEventListener("submit", salvarDadosPerfil);
   document.getElementById("avatarInput")?.addEventListener("change", handleUploadAvatar);
