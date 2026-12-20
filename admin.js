@@ -21,6 +21,8 @@ let timerSimulacao = null;
 let passoAtual = 0;
 let realtimeChannel = null;
 
+const cacheGeoEnderecos = new Map();
+
 function escapeHTML(valor = "") {
   return String(valor)
     .replaceAll("&", "&amp;")
@@ -30,24 +32,87 @@ function escapeHTML(valor = "") {
     .replaceAll("'", "&#39;");
 }
 
-function normalizarPonto(row) {
-  const lat = Number.isFinite(Number(row.lat)) ? Number(row.lat) : garagemAtual[0];
-  const lng = Number.isFinite(Number(row.lng)) ? Number(row.lng) : garagemAtual[1];
+async function buscarMapaPerfisPorIds(userIds) {
+  const idsUnicos = [...new Set((userIds || []).filter(Boolean))];
+  if (idsUnicos.length === 0) return new Map();
+
+  const { data, error } = await supabase
+    .from("perfis")
+    .select("id, nome, endereco, numero_casa, cep, cidade, uf")
+    .in("id", idsUnicos);
+
+  if (error) {
+    console.warn("Não foi possível carregar perfis dos cidadãos:", error.message);
+    return new Map();
+  }
+
+  return new Map((data || []).map((p) => [p.id, p]));
+}
+
+function normalizarPonto(row, perfilMap = new Map()) {
+  const perfil = row.user_id ? perfilMap.get(row.user_id) : null;
+  const enderecoPerfil = perfil?.endereco
+    ? `${perfil.endereco}${perfil.numero_casa ? `, ${perfil.numero_casa}` : ""}`
+    : "";
+
+  const enderecoBase =
+    row.notes ||
+    enderecoPerfil ||
+    row.endereco ||
+    row.street ||
+    "Ponto sem endereço";
+
+  const temCoordsOriginais =
+    Number.isFinite(Number(row.lat)) && Number.isFinite(Number(row.lng));
+  const lat = temCoordsOriginais ? Number(row.lat) : garagemAtual[0];
+  const lng = temCoordsOriginais ? Number(row.lng) : garagemAtual[1];
+
   const tipo = row.tipo_residuo || row.type || "Reciclável Geral";
   const origemLabel = row.origem === "reportar" ? "Reporte cidadão" : "Agendamento";
-  const enderecoBase = row.notes || row.endereco || row.street || "Ponto sem endereço";
+  const autor = perfil?.nome ? ` • ${perfil.nome}` : "";
 
   return {
     id: row.id,
     user_id: row.user_id || null,
     street: enderecoBase,
-    neighborhood: row.preferred_date ? `${origemLabel} • ${row.preferred_date}` : origemLabel,
+    neighborhood: row.preferred_date
+      ? `${origemLabel} • ${row.preferred_date}${autor}`
+      : `${origemLabel}${autor}`,
     type: tipo,
     status: row.status || "Pendente",
     cidade_ibge: row.cidade_ibge || null,
+    enderecoGeo: enderecoPerfil || row.endereco || row.street || "",
+    cidadeGeo:
+      perfil?.cidade && perfil?.uf
+        ? `${perfil.cidade}, ${perfil.uf}`
+        : row.cidade && row.uf
+          ? `${row.cidade}, ${row.uf}`
+          : adminCidadeUf,
+    temCoordsOriginais,
     lat,
     lng
   };
+}
+
+async function enriquecerCoordenadasPontos(listaPontos) {
+  for (const p of listaPontos) {
+    if (p.temCoordsOriginais || !p.enderecoGeo) continue;
+
+    const chave = `${p.enderecoGeo}|${p.cidadeGeo}`.toLowerCase();
+    if (!cacheGeoEnderecos.has(chave)) {
+      cacheGeoEnderecos.set(chave, await buscarCoordenadasPorEndereco(p.enderecoGeo, p.cidadeGeo));
+    }
+
+    const coords = cacheGeoEnderecos.get(chave);
+    if (
+      coords?.encontrado &&
+      Number.isFinite(Number(coords.lat)) &&
+      Number.isFinite(Number(coords.lng))
+    ) {
+      p.lat = Number(coords.lat);
+      p.lng = Number(coords.lng);
+    }
+  }
 }
 
 async function buscarPontosSupabase() {
@@ -70,7 +135,12 @@ async function buscarPontosSupabase() {
     return [];
   }
 
-  return (data || []).map(normalizarPonto);
+  const rows = data || [];
+  const perfilMap = await buscarMapaPerfisPorIds(rows.map((r) => r.user_id));
+  const normalizados = rows.map((r) => normalizarPonto(r, perfilMap));
+
+  await enriquecerCoordenadasPontos(normalizados);
+  return normalizados;
 }
 
 function atualizarDataCabecalho() {
@@ -295,7 +365,9 @@ async function adicionarPonto(e) {
         cidade_ibge: adminCidadeIbge
       }
     ])
-    .select("id, user_id, tipo_residuo, preferred_date, notes, origem, status, cep, cidade, uf, cidade_ibge")
+    .select(
+      "id, user_id, tipo_residuo, preferred_date, notes, origem, status, cep, cidade, uf, cidade_ibge"
+    )
     .single();
 
   if (error || !salvo) {
