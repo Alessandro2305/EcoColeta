@@ -309,14 +309,13 @@ h6 {
         background-attachment: scroll;
     }
 
-    .form {
+    .form-cadastro {
         max-width: 100%;
-        padding: 24px 20px;
-        gap: 16px;
+        gap: 12px;
     }
 
     .input-box {
-        height: 48px;
+        min-height: 48px;
     }
 
     button {
@@ -327,7 +326,6 @@ h6 {
 /* ==================== ACESSIBILIDADE ==================== */
 
 @media (prefers-reduced-motion: reduce) {
-
     *,
     *::before,
     *::after {

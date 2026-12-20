@@ -1,249 +1,87 @@
+import { supabase } from "./supabase-config.js";
 import { verificarAcesso, sairDoSistema } from "./auth.js";
+import { buscarCoordenadasPorEndereco } from "./geocoding.js";
 
-document.addEventListener("DOMContentLoaded", async () => {
-  const adminPerfil = await verificarAcesso("admin");
-  if (!adminPerfil) return; // Já redireciona automaticamente se não for admin
+const GARAGEM_PADRAO = [-23.1895, -52.7528]; // Fallback: Cidade Gaúcha - PR
+let garagemAtual = [...GARAGEM_PADRAO];
 
-  // Continua carregando o mapa e os pontos da cidade...
-});
+let adminCidadeUf = "Cidade Gaúcha, PR";
+let adminCidadeIbge = null;
+let adminCep = null;
 
-import {
-  buscarPontos,
-  criarPonto,
-  atualizarStatusPonto,
-  observarPontosEmTempoReal
-} from "./supabase-config.js";
+let map = null;
+let layerMarcadores = null;
+let layerRota = null;
+let marcadorCaminhao = null;
 
 let pontos = [];
+let rotaAtual = [];
+let coordsRuas = [];
+let timerSimulacao = null;
+let passoAtual = 0;
+let realtimeChannel = null;
 
-document.addEventListener("DOMContentLoaded", async () => {
-  atualizarDataCabecalho();
-  iniciarMapa();
-  configurarEventos();
-
-  pontos = await buscarPontos();
-  atualizarTudo();
-
-  // Atualiza a tela do admin automaticamente quando um usuário criar um pedido
-  observarPontosEmTempoReal(async () => {
-    pontos = await buscarPontos();
-    atualizarTudo();
-  });
-});
-
-import { buscarCoordenadasPorEndereco } from "./geocoding.js";
-import { criarPonto } from "./supabase-config.js";
-
-async function adicionarPonto(e) {
-  e.preventDefault();
-
-  const rua = document.getElementById("campoRua").value.trim();
-  const bairro = document.getElementById("campoBairro").value.trim();
-  const tipo = document.getElementById("campoTipo").value;
-
-  // Busca lat/lng reais pelo endereço (pode adicionar ", Sua Cidade - UF" se quiser mais precisão)
-  const coords = await buscarCoordenadasPorEndereco(rua, bairro);
-
-  const novoPonto = {
-    street: rua,
-    neighborhood: bairro,
-    type: tipo,
-    status: "Pendente",
-    lat: coords.lat,
-    lng: coords.lng
-  };
-
-  // Se estiver usando Supabase:
-  const salvo = await criarPonto(novoPonto);
-  if (salvo) {
-    pontos.unshift(salvo);
-    atualizarTudo();
-    focarMapa(salvo.lat, salvo.lng);
-    mostrarToast(
-      coords.encontrado
-        ? "Endereço localizado no mapa e pedido salvo!"
-        : "Pedido salvo (endereço aproximado no mapa)."
-    );
-  }
-
-  document.getElementById("formNovoPonto").reset();
-  document.getElementById("modalPonto").classList.add("hidden");
+function escapeHTML(valor = "") {
+  return String(valor)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 }
 
-document.addEventListener("DOMContentLoaded", () => {
-  atualizarDataCabecalho();
-  iniciarMapa();
-  configurarEventos();
-  atualizarTudo();
-});
+function normalizarPonto(row) {
+  const lat = Number.isFinite(Number(row.lat)) ? Number(row.lat) : garagemAtual[0];
+  const lng = Number.isFinite(Number(row.lng)) ? Number(row.lng) : garagemAtual[1];
+  const tipo = row.tipo_residuo || row.type || "Reciclável Geral";
+  const origemLabel = row.origem === "reportar" ? "Reporte cidadão" : "Agendamento";
+  const enderecoBase = row.notes || row.endereco || row.street || "Ponto sem endereço";
+
+  return {
+    id: row.id,
+    user_id: row.user_id || null,
+    street: enderecoBase,
+    neighborhood: row.preferred_date ? `${origemLabel} • ${row.preferred_date}` : origemLabel,
+    type: tipo,
+    status: row.status || "Pendente",
+    cidade_ibge: row.cidade_ibge || null,
+    lat,
+    lng
+  };
+}
+
+async function buscarPontosSupabase() {
+  let query = supabase
+    .from("pontos_coleta")
+    .select(
+      "id, user_id, tipo_residuo, preferred_date, notes, origem, status, cep, cidade, uf, cidade_ibge, created_at"
+    )
+    .order("created_at", { ascending: false });
+
+  if (adminCidadeIbge) {
+    query = query.eq("cidade_ibge", adminCidadeIbge);
+  }
+
+  const { data, error } = await query;
+
+  if (error) {
+    console.error("Erro ao carregar pontos_coleta:", error.message);
+    mostrarToast("Erro ao carregar pedidos do Supabase.");
+    return [];
+  }
+
+  return (data || []).map(normalizarPonto);
+}
 
 function atualizarDataCabecalho() {
+  const el = document.getElementById("subtituloData");
+  if (!el) return;
   const hoje = new Date().toLocaleDateString("pt-BR");
-  document.getElementById("subtituloData").textContent =
-    `${hoje} • Monitoramento da cidade e navegação GPS`;
-}
-
-function salvarPontos() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(pontos));
-}
-
-function configurarEventos() {
-  // Navegação lateral
-  document.querySelectorAll(".nav-btn").forEach(btn => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
-      btn.classList.add("active");
-
-      const alvo = btn.dataset.section;
-      document.querySelectorAll(".section").forEach(sec => sec.classList.remove("active"));
-      document.getElementById(alvo).classList.add("active");
-
-      if (alvo === "sec-mapa") {
-        setTimeout(() => map.invalidateSize(), 100);
-      }
-    });
-  });
-
-  document.getElementById("filtroStatus").addEventListener("change", renderizarListaPainel);
-  document.getElementById("btnGerarRota").addEventListener("click", gerarRotaCidade);
-  document.getElementById("btnSimular").addEventListener("click", alternarSimulacao);
-  document.getElementById("btnLimparRota").addEventListener("click", limparRota);
-
-  // Modal de novo ponto
-  document.getElementById("btnNovoPontoRapido").addEventListener("click", () => {
-    document.getElementById("modalPonto").classList.remove("hidden");
-  });
-  document.getElementById("btnFecharModal").addEventListener("click", () => {
-    document.getElementById("modalPonto").classList.add("hidden");
-  });
-  document.getElementById("formNovoPonto").addEventListener("submit", adicionarPonto);
-}
-
-function atualizarTudo() {
-  atualizarContadores();
-  renderizarListaPainel();
-  renderizarListaCompleta();
-  renderizarMarcadores();
-}
-
-function atualizarContadores() {
-  const total = pontos.length;
-  const concluidos = pontos.filter(p => p.status === "Concluído").length;
-  const pendentes = pontos.filter(p => p.status !== "Concluído").length;
-  const emColeta = pontos.filter(p => p.status === "Em coleta").length;
-
-  document.getElementById("countTotal").textContent = total;
-  document.getElementById("countPendentes").textContent = pendentes;
-  document.getElementById("countConcluidos").textContent = concluidos;
-
-  document.getElementById("resumoTotal").textContent = total;
-  document.getElementById("resumoEmColeta").textContent = emColeta;
-  document.getElementById("resumoConcluido").textContent = concluidos;
-}
-
-function classeBadge(status) {
-  if (status === "Em coleta") return "em-coleta";
-  if (status === "Concluído") return "concluido";
-  return "pendente";
-}
-
-function renderizarListaPainel() {
-  const filtro = document.getElementById("filtroStatus").value;
-  const container = document.getElementById("listaPontosMapa");
-  container.innerHTML = "";
-
-  const filtrados = filtro === "todos" ? pontos : pontos.filter(p => p.status === filtro);
-
-  if (filtrados.length === 0) {
-    container.innerHTML = `<p style="font-size:12px;color:#94a3b8;padding:12px;">Nenhum ponto encontrado.</p>`;
-    return;
-  }
-
-  filtrados.forEach(p => {
-    const card = document.createElement("div");
-    card.className = "point-card";
-    card.innerHTML = `
-      <div class="point-head" onclick="focarMapa(${p.lat}, ${p.lng})">
-        <div>
-          <strong>${p.street}</strong>
-          <small>${p.neighborhood} • ${p.type}</small>
-        </div>
-        <span class="badge ${classeBadge(p.status)}">${p.status}</span>
-      </div>
-      <div class="point-foot">
-        <span>ID #${p.id}</span>
-        <button class="btn-status" onclick="alternarStatus(${p.id})">Mudar status</button>
-      </div>
-    `;
-    container.appendChild(card);
-  });
-}
-
-function renderizarListaCompleta() {
-  const container = document.getElementById("listaCompletaPedidos");
-  container.innerHTML = "";
-
-  pontos.forEach(p => {
-    const card = document.createElement("div");
-    card.className = "point-card";
-    card.innerHTML = `
-      <div class="point-head">
-        <div>
-          <strong>${p.street}</strong>
-          <small>${p.neighborhood} • ${p.type}</small>
-        </div>
-        <span class="badge ${classeBadge(p.status)}">${p.status}</span>
-      </div>
-      <div class="point-foot">
-        <button class="btn-status" onclick="focarMapa(${p.lat}, ${p.lng}); document.querySelector('[data-section=\"sec-mapa\"]').click();">
-          Ver no mapa
-        </button>
-        <button class="btn-status" onclick="alternarStatus(${p.id})">Atualizar</button>
-      </div>
-    `;
-    container.appendChild(card);
-  });
-}
-
-function alternarStatus(id) {
-  const item = pontos.find(p => p.id === id);
-  if (!item) return;
-
-  if (item.status === "Pendente") item.status = "Em coleta";
-  else if (item.status === "Em coleta") item.status = "Concluído";
-  else item.status = "Pendente";
-
-  salvarPontos();
-  atualizarTudo();
-  mostrarToast(`"${item.street}" → ${item.status}`);
-}
-
-function adicionarPonto(e) {
-  e.preventDefault();
-  const rua = document.getElementById("campoRua").value.trim();
-  const bairro = document.getElementById("campoBairro").value.trim();
-  const tipo = document.getElementById("campoTipo").value;
-
-  const novo = {
-    id: Date.now(),
-    street: rua,
-    neighborhood: bairro,
-    type: tipo,
-    status: "Pendente",
-    lat: GARAGEM[0] + (Math.random() - 0.5) * 0.02,
-    lng: GARAGEM[1] + (Math.random() - 0.5) * 0.02
-  };
-
-  pontos.unshift(novo);
-  salvarPontos();
-  atualizarTudo();
-  document.getElementById("formNovoPonto").reset();
-  document.getElementById("modalPonto").classList.add("hidden");
-  mostrarToast("Novo pedido adicionado à cidade!");
+  el.textContent = `${hoje} • ${adminCidadeUf} • Monitoramento e GPS`;
 }
 
 function iniciarMapa() {
-  map = L.map("map").setView(GARAGEM, 14);
+  map = L.map("map").setView(garagemAtual, 14);
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     attribution: "&copy; OpenStreetMap"
   }).addTo(map);
@@ -261,16 +99,232 @@ function iniciarMapa() {
     "><i class="fa-solid fa-truck"></i></div>`
   });
 
-  marcadorCaminhao = L.marker(GARAGEM, { icon: iconeCaminhao, zIndexOffset: 1000 })
+  marcadorCaminhao = L.marker(garagemAtual, { icon: iconeCaminhao, zIndexOffset: 1000 })
     .addTo(map)
     .bindPopup("Caminhão EcoColeta");
 }
 
+async function centralizarMapaPorCidade() {
+  const coordsCidade =
+    (await buscarCoordenadasPorEndereco("", adminCidadeUf)) ||
+    (await buscarCoordenadasPorEndereco(adminCidadeUf, "Brasil"));
+
+  if (
+    coordsCidade?.encontrado &&
+    Number.isFinite(Number(coordsCidade.lat)) &&
+    Number.isFinite(Number(coordsCidade.lng))
+  ) {
+    garagemAtual = [Number(coordsCidade.lat), Number(coordsCidade.lng)];
+  }
+
+  map?.setView(garagemAtual, 14);
+  marcadorCaminhao?.setLatLng(garagemAtual);
+}
+
+function configurarEventos() {
+  document.querySelectorAll(".nav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+
+      const alvo = btn.dataset.section;
+      document.querySelectorAll(".section").forEach((sec) => sec.classList.remove("active"));
+      document.getElementById(alvo)?.classList.add("active");
+
+      if (alvo === "sec-mapa" && map) {
+        setTimeout(() => map.invalidateSize(), 100);
+      }
+    });
+  });
+
+  document.getElementById("filtroStatus")?.addEventListener("change", renderizarListaPainel);
+  document.getElementById("btnGerarRota")?.addEventListener("click", gerarRotaCidade);
+  document.getElementById("btnSimular")?.addEventListener("click", alternarSimulacao);
+  document.getElementById("btnLimparRota")?.addEventListener("click", limparRota);
+
+  document.getElementById("btnNovoPontoRapido")?.addEventListener("click", () => {
+    document.getElementById("modalPonto")?.classList.remove("hidden");
+  });
+  document.getElementById("btnFecharModal")?.addEventListener("click", () => {
+    document.getElementById("modalPonto")?.classList.add("hidden");
+  });
+  document.getElementById("formNovoPonto")?.addEventListener("submit", adicionarPonto);
+
+  document.getElementById("btnSairAdmin")?.addEventListener("click", async () => {
+    await sairDoSistema();
+  });
+}
+
+function atualizarTudo() {
+  atualizarContadores();
+  renderizarListaPainel();
+  renderizarListaCompleta();
+  renderizarMarcadores();
+}
+
+function atualizarContadores() {
+  const total = pontos.length;
+  const concluidos = pontos.filter((p) => p.status === "Concluído").length;
+  const pendentes = pontos.filter((p) => p.status !== "Concluído").length;
+  const emColeta = pontos.filter((p) => p.status === "Em coleta").length;
+
+  document.getElementById("countTotal").textContent = total;
+  document.getElementById("countPendentes").textContent = pendentes;
+  document.getElementById("countConcluidos").textContent = concluidos;
+
+  document.getElementById("resumoTotal").textContent = total;
+  document.getElementById("resumoEmColeta").textContent = emColeta;
+  document.getElementById("resumoConcluido").textContent = concluidos;
+}
+
+function classeBadge(status) {
+  if (status === "Em coleta") return "em-coleta";
+  if (status === "Concluído") return "concluido";
+  return "pendente";
+}
+
+function renderizarListaPainel() {
+  const filtro = document.getElementById("filtroStatus")?.value || "todos";
+  const container = document.getElementById("listaPontosMapa");
+  if (!container) return;
+
+  container.innerHTML = "";
+  const filtrados = filtro === "todos" ? pontos : pontos.filter((p) => p.status === filtro);
+
+  if (filtrados.length === 0) {
+    container.innerHTML = `<p style="font-size:12px;color:#94a3b8;padding:12px;">Nenhum ponto encontrado.</p>`;
+    return;
+  }
+
+  filtrados.forEach((p) => {
+    const card = document.createElement("div");
+    card.className = "point-card";
+    card.innerHTML = `
+      <div class="point-head" onclick="focarMapa(${p.lat}, ${p.lng})">
+        <div>
+          <strong>${escapeHTML(p.street)}</strong>
+          <small>${escapeHTML(p.neighborhood)} • ${escapeHTML(p.type)}</small>
+        </div>
+        <span class="badge ${classeBadge(p.status)}">${escapeHTML(p.status)}</span>
+      </div>
+      <div class="point-foot">
+        <span>#${escapeHTML(String(p.id).slice(0, 8))}</span>
+        <button class="btn-status" onclick="alternarStatus('${escapeHTML(String(p.id))}')">Mudar status</button>
+      </div>
+    `;
+    container.appendChild(card);
+  });
+}
+
+function renderizarListaCompleta() {
+  const container = document.getElementById("listaCompletaPedidos");
+  if (!container) return;
+
+  container.innerHTML = "";
+  pontos.forEach((p) => {
+    const card = document.createElement("div");
+    card.className = "point-card";
+    card.innerHTML = `
+      <div class="point-head">
+        <div>
+          <strong>${escapeHTML(p.street)}</strong>
+          <small>${escapeHTML(p.neighborhood)} • ${escapeHTML(p.type)}</small>
+        </div>
+        <span class="badge ${classeBadge(p.status)}">${escapeHTML(p.status)}</span>
+      </div>
+      <div class="point-foot">
+        <button class="btn-status" onclick="focarMapa(${p.lat}, ${p.lng}); document.querySelector('[data-section=\"sec-mapa\"]').click();">
+          Ver no mapa
+        </button>
+        <button class="btn-status" onclick="alternarStatus('${escapeHTML(String(p.id))}')">Atualizar</button>
+      </div>
+    `;
+    container.appendChild(card);
+  });
+}
+
+export async function alternarStatus(id) {
+  const item = pontos.find((p) => String(p.id) === String(id));
+  if (!item) return;
+
+  const proximoStatus =
+    item.status === "Pendente"
+      ? "Em coleta"
+      : item.status === "Em coleta"
+        ? "Concluído"
+        : "Pendente";
+
+  const { error } = await supabase
+    .from("pontos_coleta")
+    .update({ status: proximoStatus })
+    .eq("id", item.id);
+
+  if (error) {
+    mostrarToast("Erro ao atualizar status no banco.");
+    return;
+  }
+
+  item.status = proximoStatus;
+  atualizarTudo();
+  mostrarToast(`Status atualizado → ${proximoStatus}`);
+}
+
+async function adicionarPonto(e) {
+  e.preventDefault();
+
+  const rua = document.getElementById("campoRua").value.trim();
+  const bairro = document.getElementById("campoBairro").value.trim();
+  const tipo = document.getElementById("campoTipo").value;
+
+  const coords = await buscarCoordenadasPorEndereco(`${rua}, ${bairro}`, adminCidadeUf);
+  const hojeISO = new Date().toISOString().slice(0, 10);
+  const [cidadeNome = "", ufSigla = ""] = adminCidadeUf.split(",").map((s) => s.trim());
+
+  const { data: salvo, error } = await supabase
+    .from("pontos_coleta")
+    .insert([
+      {
+        tipo_residuo: tipo,
+        preferred_date: hojeISO,
+        notes: `${rua} — ${bairro}`,
+        origem: "admin",
+        status: "Pendente",
+        cep: adminCep,
+        cidade: cidadeNome || null,
+        uf: ufSigla || null,
+        cidade_ibge: adminCidadeIbge
+      }
+    ])
+    .select("id, user_id, tipo_residuo, preferred_date, notes, origem, status, cep, cidade, uf, cidade_ibge")
+    .single();
+
+  if (error || !salvo) {
+    mostrarToast("Erro ao salvar pedido no Supabase.");
+    return;
+  }
+
+  const pontoFormatado = normalizarPonto({
+    ...salvo,
+    lat: coords?.lat ?? garagemAtual[0],
+    lng: coords?.lng ?? garagemAtual[1]
+  });
+
+  pontos.unshift(pontoFormatado);
+  atualizarTudo();
+  focarMapa(pontoFormatado.lat, pontoFormatado.lng);
+  mostrarToast(coords?.encontrado ? "Endereço localizado e salvo!" : "Pedido salvo no banco.");
+
+  document.getElementById("formNovoPonto").reset();
+  document.getElementById("modalPonto").classList.add("hidden");
+}
+
 function renderizarMarcadores(mapaOrdem = {}) {
+  if (!layerMarcadores) return;
   layerMarcadores.clearLayers();
 
-  pontos.forEach(p => {
-    const cor = p.status === "Concluído" ? "#3b82f6" : p.status === "Em coleta" ? "#f59e0b" : "#00d26a";
+  pontos.forEach((p) => {
+    const cor =
+      p.status === "Concluído" ? "#3b82f6" : p.status === "Em coleta" ? "#f59e0b" : "#00d26a";
     const numero = mapaOrdem[p.id];
 
     const icon = L.divIcon({
@@ -285,25 +339,29 @@ function renderizarMarcadores(mapaOrdem = {}) {
 
     L.marker([p.lat, p.lng], { icon })
       .addTo(layerMarcadores)
-      .bindPopup(`<b>${p.street}</b><br>${p.neighborhood}<br>Status: ${p.status}`);
+      .bindPopup(
+        `<b>${escapeHTML(p.street)}</b><br>${escapeHTML(p.neighborhood)}<br>Status: ${escapeHTML(p.status)}`
+      );
   });
 }
 
-function focarMapa(lat, lng) {
-  map.setView([lat, lng], 15);
+export function focarMapa(lat, lng) {
+  map?.setView([lat, lng], 15);
 }
 
-// Gera a ordem de passagem e busca o trajeto pelas ruas via OSRM
 async function gerarRotaCidade() {
-  const pendentes = pontos.filter(p => p.status !== "Concluído");
+  const pendentes = pontos.filter((p) => p.status !== "Concluído");
   if (pendentes.length === 0) {
     mostrarToast("Não há pontos pendentes para iniciar a rota.");
     return;
   }
 
-  rotaAtual = ordenarPorProximidade(GARAGEM, pendentes);
-  rotaAtual.forEach(p => (p.status = "Em coleta"));
-  salvarPontos();
+  rotaAtual = ordenarPorProximidade(garagemAtual, pendentes);
+
+  for (const p of rotaAtual) {
+    p.status = "Em coleta";
+    await supabase.from("pontos_coleta").update({ status: "Em coleta" }).eq("id", p.id);
+  }
 
   const mapaOrdem = {};
   rotaAtual.forEach((p, idx) => (mapaOrdem[p.id] = idx + 1));
@@ -314,13 +372,14 @@ async function gerarRotaCidade() {
   renderizarMarcadores(mapaOrdem);
   exibirOrdemNaLista(rotaAtual);
 
-  const waypoints = [GARAGEM, ...rotaAtual.map(p => [p.lat, p.lng])];
-  const url = `https://router.project-osrm.org/route/v1/driving/${waypoints.map(c => `${c[1]},${c[0]}`).join(";")}?overview=full&geometries=geojson`;
+  const waypoints = [garagemAtual, ...rotaAtual.map((p) => [p.lat, p.lng])];
+  const url = `https://router.project-osrm.org/route/v1/driving/${waypoints
+    .map((c) => `${c[1]},${c[0]}`)
+    .join(";")}?overview=full&geometries=geojson`;
 
   try {
     const resp = await fetch(url);
     const data = await resp.json();
-
     if (data.routes && data.routes[0]) {
       const rota = data.routes[0];
       coordsRuas = rota.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
@@ -328,13 +387,10 @@ async function gerarRotaCidade() {
       document.getElementById("gpsTempo").textContent = `${Math.max(1, Math.round(rota.duration / 60))} min`;
     } else {
       coordsRuas = waypoints;
-      document.getElementById("gpsDistancia").textContent = "-- km";
-      document.getElementById("gpsTempo").textContent = "-- min";
     }
   } catch {
     coordsRuas = waypoints;
     document.getElementById("gpsDistancia").textContent = "Offline";
-    document.getElementById("gpsTempo").textContent = "-- min";
   }
 
   layerRota.clearLayers();
@@ -378,10 +434,12 @@ function ordenarPorProximidade(origem, lista) {
 function exibirOrdemNaLista(listaOrdenada) {
   const box = document.getElementById("ordemRotaBox");
   const ol = document.getElementById("listaOrdemRota");
+  if (!box || !ol) return;
+
   box.classList.remove("hidden");
   ol.innerHTML = "";
 
-  listaOrdenada.forEach(p => {
+  listaOrdenada.forEach((p) => {
     const li = document.createElement("li");
     li.textContent = `${p.street} (${p.neighborhood})`;
     ol.appendChild(li);
@@ -403,7 +461,7 @@ function alternarSimulacao() {
 
   btn.innerHTML = `<i class="fa-solid fa-pause"></i><span>Pausar</span>`;
 
-  timerSimulacao = setInterval(() => {
+  timerSimulacao = setInterval(async () => {
     if (passoAtual >= coordsRuas.length) {
       clearInterval(timerSimulacao);
       timerSimulacao = null;
@@ -417,24 +475,23 @@ function alternarSimulacao() {
     marcadorCaminhao.setLatLng(coord);
     map.panTo(coord, { animate: true, duration: 0.35 });
 
-    rotaAtual.forEach(parada => {
+    for (const parada of rotaAtual) {
       const dist = Math.hypot(coord[0] - parada.lat, coord[1] - parada.lng);
       if (dist < 0.0012 && parada.status !== "Concluído") {
         parada.status = "Concluído";
-        const real = pontos.find(p => p.id === parada.id);
-        if (real) real.status = "Concluído";
-        salvarPontos();
+        await supabase.from("pontos_coleta").update({ status: "Concluído" }).eq("id", parada.id);
+
         atualizarContadores();
         renderizarListaPainel();
         renderizarListaCompleta();
 
-        const proxima = rotaAtual.find(p => p.status !== "Concluído");
+        const proxima = rotaAtual.find((p) => p.status !== "Concluído");
         if (proxima) {
           document.getElementById("gpsProximaRua").textContent = proxima.street;
           document.getElementById("gpsDetalhes").textContent = `Indo para ${proxima.neighborhood}`;
         }
       }
-    });
+    }
 
     passoAtual++;
   }, 160);
@@ -446,21 +503,79 @@ function limparRota() {
     timerSimulacao = null;
   }
   passoAtual = 0;
-  layerRota.clearLayers();
-  marcadorCaminhao.setLatLng(GARAGEM);
-  document.getElementById("gpsBanner").classList.add("hidden");
-  document.getElementById("ordemRotaBox").classList.add("hidden");
-  document.getElementById("btnSimular").disabled = true;
-  document.getElementById("btnSimular").innerHTML = `<i class="fa-solid fa-play"></i><span>Simular GPS</span>`;
+  layerRota?.clearLayers();
+  marcadorCaminhao?.setLatLng(garagemAtual);
+  document.getElementById("gpsBanner")?.classList.add("hidden");
+  document.getElementById("ordemRotaBox")?.classList.add("hidden");
+  const btnSimular = document.getElementById("btnSimular");
+  if (btnSimular) {
+    btnSimular.disabled = true;
+    btnSimular.innerHTML = `<i class="fa-solid fa-play"></i><span>Simular GPS</span>`;
+  }
   document.getElementById("statusOperacao").textContent = "Aguardando rota";
-  map.setView(GARAGEM, 14);
+  map?.setView(garagemAtual, 14);
   renderizarMarcadores();
   mostrarToast("Rota limpa.");
 }
 
 function mostrarToast(msg) {
   const toast = document.getElementById("toast");
-  document.getElementById("toastMsg").textContent = msg;
+  const toastMsg = document.getElementById("toastMsg");
+  if (!toast || !toastMsg) return;
+
+  toastMsg.textContent = msg;
   toast.classList.add("show");
   setTimeout(() => toast.classList.remove("show"), 2800);
 }
+
+function assinarRealtimePontos() {
+  if (realtimeChannel) {
+    supabase.removeChannel(realtimeChannel);
+  }
+
+  realtimeChannel = supabase
+    .channel("admin-pontos-coleta")
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "pontos_coleta" },
+      async (payload) => {
+        const novoIbge = payload.new?.cidade_ibge;
+        const antigoIbge = payload.old?.cidade_ibge;
+        if (
+          adminCidadeIbge &&
+          novoIbge &&
+          antigoIbge &&
+          novoIbge !== adminCidadeIbge &&
+          antigoIbge !== adminCidadeIbge
+        ) {
+          return;
+        }
+        pontos = await buscarPontosSupabase();
+        atualizarTudo();
+      }
+    )
+    .subscribe();
+}
+
+window.focarMapa = focarMapa;
+window.alternarStatus = alternarStatus;
+
+document.addEventListener("DOMContentLoaded", async () => {
+  const adminPerfil = await verificarAcesso("admin");
+  if (!adminPerfil) return;
+
+  adminCidadeIbge = adminPerfil.cidade_ibge || null;
+  adminCep = adminPerfil.cep || null;
+  if (adminPerfil.cidade && adminPerfil.uf) {
+    adminCidadeUf = `${adminPerfil.cidade}, ${adminPerfil.uf}`;
+  }
+
+  atualizarDataCabecalho();
+  iniciarMapa();
+  await centralizarMapaPorCidade();
+  configurarEventos();
+
+  pontos = await buscarPontosSupabase();
+  atualizarTudo();
+  assinarRealtimePontos();
+});

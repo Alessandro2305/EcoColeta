@@ -1,13 +1,20 @@
 import { supabase } from "./supabase-config.js";
 
-// Cadastrar novo cidadão
-export async function cadastrarCidadao(nome, email, password) {
+// Cadastrar novo cidadão (agora recebe e envia os dados extras)
+export async function cadastrarCidadao(nome, email, password, dadosExtras = {}) {
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
     options: {
-      data: { nome }
-    }
+      data: {
+        nome,
+        cpf: dadosExtras.cpf || null,
+        telefone: dadosExtras.telefone || null,
+        endereco: dadosExtras.endereco || null,
+        cep: dadosExtras.cep || null,
+        numero_casa: dadosExtras.numero_casa || null,
+      },
+    },
   });
 
   if (error) throw error;
@@ -18,7 +25,7 @@ export async function cadastrarCidadao(nome, email, password) {
 export async function entrarNoSistema(email, password) {
   const { data, error } = await supabase.auth.signInWithPassword({
     email,
-    password
+    password,
   });
 
   if (error) throw error;
@@ -34,7 +41,7 @@ export async function entrarNoSistema(email, password) {
   return {
     user: data.user,
     nome: perfil.nome,
-    role: perfil.role
+    role: perfil.role,
   };
 }
 
@@ -45,7 +52,7 @@ export async function verificarAcesso(papelExigido = null) {
 
   if (!session) {
     if (paginaAtual !== "login.html") {
-      window.location.href = "login.html";
+      //window.location.href = "login.html";
     }
     return null;
   }

@@ -2,6 +2,78 @@ import { supabase } from "./supabase-config.js";
 import { verificarAcesso, sairDoSistema } from "./auth.js";
 
 let usuarioAtual = null;
+let perfilAtual = null;
+let toastTimeoutId = null;
+
+export async function buscarDadosPorCep(cepBruto) {
+  const cep = String(cepBruto || "").replace(/\D/g, "");
+  if (cep.length !== 8) return null;
+
+  try {
+    const resp = await fetch(`https://viacep.com.br/ws/${cep}/json/`);
+    const data = await resp.json();
+    if (data.erro) return null;
+
+    return {
+      cep: data.cep,
+      endereco: data.logradouro || "",
+      bairro: data.bairro || "",
+      cidade: data.localidade || "",
+      uf: data.uf || "",
+      cidade_ibge: data.ibge || ""
+    };
+  } catch (err) {
+    console.warn("Falha ao consultar ViaCEP:", err);
+    return null;
+  }
+}
+
+// --- 0. FEEDBACK VISUAL (TOAST) ---
+
+function mostrarToast(mensagem, tipo = "info") {
+  let toast = document.getElementById("ecocoleta-toast");
+  if (!toast) {
+    toast = document.createElement("div");
+    toast.id = "ecocoleta-toast";
+    toast.setAttribute("role", "status");
+    toast.setAttribute("aria-live", "polite");
+    toast.style.cssText = [
+      "position:fixed",
+      "left:50%",
+      "bottom:84px",
+      "transform:translateX(-50%) translateY(12px)",
+      "z-index:9999",
+      "max-width:90vw",
+      "padding:10px 16px",
+      "border-radius:10px",
+      "font-size:13px",
+      "font-weight:600",
+      "color:#ffffff",
+      "background:rgba(18,29,40,0.96)",
+      "border:1px solid #00d26a",
+      "box-shadow:0 8px 24px rgba(0,0,0,0.45)",
+      "opacity:0",
+      "pointer-events:none",
+      "transition:opacity 0.2s ease,transform 0.2s ease"
+    ].join(";");
+    document.body.appendChild(toast);
+  }
+
+  toast.style.borderColor =
+    tipo === "erro" ? "#ef4444" : tipo === "aviso" ? "#f59e0b" : "#00d26a";
+  toast.textContent = mensagem;
+
+  requestAnimationFrame(() => {
+    toast.style.opacity = "1";
+    toast.style.transform = "translateX(-50%) translateY(0)";
+  });
+
+  if (toastTimeoutId) clearTimeout(toastTimeoutId);
+  toastTimeoutId = setTimeout(() => {
+    toast.style.opacity = "0";
+    toast.style.transform = "translateX(-50%) translateY(12px)";
+  }, 2800);
+}
 
 // --- 1. NAVEGAÇÃO ENTRE TELAS E ABAS ---
 
@@ -17,8 +89,9 @@ export function goToScreen(screenId) {
 
   document.querySelectorAll(".bottom-nav .nav-btn").forEach((btn) => {
     btn.classList.remove("active");
-    const onclickAttr = btn.getAttribute("onclick");
-    if (onclickAttr && onclickAttr.includes(screenId)) {
+    const dataScreen = btn.dataset.screen || "";
+    const onclickAttr = btn.getAttribute("onclick") || "";
+    if (dataScreen === screenId || onclickAttr.includes(screenId)) {
       btn.classList.add("active");
     }
   });
@@ -34,7 +107,7 @@ export function switchTab(button, screenId) {
   goToScreen(screenId);
 }
 
-// --- 2. SELEÇÃO DE TIPO DE RESÍDUO (NOVO PEDIDO) ---
+// --- 2. SELEÇÃO DE TIPO DE RESÍDUO ---
 
 let tipoResiduoSelecionado = null;
 let iconeResiduoSelecionado = null;
@@ -67,6 +140,51 @@ const mapaIconesResiduo = {
   "jardim": "img/jardim.png"
 };
 
+const ITENS_POR_RESIDUO = {
+  Papel: ["Caixas de papelão", "Jornais e revistas", "Folhas / cadernos", "Embalagens longa vida", "Outro"],
+  Plástico: ["Garrafas PET", "Sacolas e filmes", "Embalagens de limpeza", "Potes / móveis plásticos", "Outro"],
+  Vidro: ["Garrafas", "Potes de conserva", "Vidros de janela", "Cacos embalados", "Outro"],
+  Metal: ["Latinhas", "Latas de aço", "Ferragens / canos", "Fios e peças metálicas", "Outro"],
+  Eletrônico: ["TV / monitor", "Celular / tablet", "Geladeira / fogão", "Cabos, pilhas e baterias", "Outro"],
+  Madeira: ["Móveis desmontados", "Pallets / caixotes", "Tábuas e sarrafos", "Restos de madeira", "Outro"],
+  Radioativos: ["Equipamento sinalizado", "Detector / sensor antigo", "Material controlado", "Outro"],
+  Orgânico: ["Restos de alimentos", "Cascas e borra de café", "Sacos de lixo orgânico", "Outro"],
+  Jardim: ["Folhas secas", "Galhos e podas", "Grama cortada", "Restos de plantas", "Outro"]
+};
+
+export function atualizarItensReporte() {
+  const selectResiduo = document.getElementById("tipoResiduo");
+  const grupoOutroItem = document.getElementById("grupoOutroItem");
+  const inputOutro = document.getElementById("outroItemReporte");
+
+  if (!selectResiduo || !grupoOutroItem) return;
+
+  const valor = selectResiduo.value;
+  if (valor) {
+    grupoOutroItem.hidden = false;
+    const sugestoes = ITENS_POR_RESIDUO[valor] || [];
+    if (inputOutro && sugestoes.length > 0) {
+      inputOutro.placeholder = `Ex: ${sugestoes.slice(0, 3).join(", ")}...`;
+    }
+  } else {
+    grupoOutroItem.hidden = true;
+    if (inputOutro) inputOutro.value = "";
+  }
+}
+
+function escapeHTML(valor = "") {
+  return String(valor)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function isImagemResiduo(valor = "") {
+  return valor.includes("/") || /\.(png|jpg|jpeg|webp|svg)$/i.test(valor.trim());
+}
+
 function obterIconePorTipo(tipo, iconeExplicit = null) {
   if (iconeExplicit) return iconeExplicit;
   const chave = (tipo || "").toLowerCase().trim();
@@ -78,8 +196,7 @@ function extrairDadosBotao(btn) {
 
   const spanText = btn.querySelector("span");
   const nome =
-    btn.dataset.residuo?.trim() ||
-    (spanText ? spanText.innerText.trim() : btn.innerText.trim());
+    btn.dataset.residuo?.trim() || (spanText ? spanText.innerText.trim() : btn.innerText.trim());
 
   const imgEl = btn.querySelector("img");
   const icone =
@@ -90,32 +207,35 @@ function extrairDadosBotao(btn) {
   return { nome, icone };
 }
 
-function ativarBotao(event) {
-  if (event) event.preventDefault();
+export function ativarBotao(eventOrElement) {
+  if (eventOrElement && typeof eventOrElement.preventDefault === "function") {
+    eventOrElement.preventDefault();
+  }
 
   const origem =
-    event && (event.currentTarget || event.target)
-      ? event.currentTarget || event.target
-      : this;
+    eventOrElement?.currentTarget || eventOrElement?.target || eventOrElement || this;
 
-  const clickedBtn =
-    origem && origem.closest ? origem.closest(".tiporesiduo button") : null;
+  const clickedBtn = origem?.closest ? origem.closest(".tiporesiduo button") : null;
   if (!clickedBtn) return;
 
   document.querySelectorAll(".tiporesiduo button").forEach((btn) => {
     btn.classList.remove("selected");
+    btn.setAttribute("aria-pressed", "false");
   });
 
   clickedBtn.classList.add("selected");
+  clickedBtn.setAttribute("aria-pressed", "true");
 
   const dados = extrairDadosBotao(clickedBtn);
   if (dados) {
     tipoResiduoSelecionado = dados.nome;
     iconeResiduoSelecionado = dados.icone;
+    const hiddenInput = document.getElementById("tipo-residuo-selecionado");
+    if (hiddenInput) hiddenInput.value = dados.nome;
   }
 }
 
-// --- 3. GERENCIAMENTO E HISTÓRICO DE PEDIDOS ---
+// --- 3. GERENCIAMENTO E HISTÓRICO DE PEDIDOS (SUPABASE + LOCALSTORAGE) ---
 
 let pedidosData = [];
 let filtroAtual = "todos";
@@ -124,11 +244,50 @@ function getStorageKeyPedidos() {
   return usuarioAtual?.id ? `pedidos_${usuarioAtual.id}` : "pedidos_convidado";
 }
 
-function carregarPedidosUsuario() {
+function formatarDataBR(dataISO) {
+  if (typeof dataISO === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dataISO)) {
+    const [, mes, dia] = dataISO.split("-");
+    return `${dia}/${mes}`;
+  }
+  return "Hoje";
+}
+
+function mapearRegistroBancoParaPedido(row) {
+  const dataISO = row.preferred_date || formatDateKey(today);
+  const tipo = row.tipo_residuo || "Resíduo";
+  return {
+    id: row.id,
+    tipo,
+    data: formatarDataBR(dataISO),
+    dataISO,
+    status: row.status || "Pendente",
+    icone: obterIconePorTipo(tipo),
+    observacao: row.notes || "",
+    origem: row.origem || "agendamento"
+  };
+}
+
+async function carregarPedidosUsuario() {
+  if (usuarioAtual?.id) {
+    const { data, error } = await supabase
+      .from("pontos_coleta")
+      .select("id, tipo_residuo, preferred_date, notes, origem, status, created_at")
+      .eq("user_id", usuarioAtual.id)
+      .order("created_at", { ascending: false });
+
+    if (!error && Array.isArray(data)) {
+      pedidosData = data.map(mapearRegistroBancoParaPedido);
+      salvarPedidosUsuario();
+      return;
+    } else if (error) {
+      console.warn("Erro ao buscar pedidos no Supabase, usando cache local:", error.message);
+    }
+  }
+
   try {
     const salvos = JSON.parse(localStorage.getItem(getStorageKeyPedidos()));
     pedidosData = Array.isArray(salvos) ? salvos : [];
-  } catch (err) {
+  } catch {
     pedidosData = [];
   }
 }
@@ -141,76 +300,330 @@ function salvarPedidosUsuario() {
   }
 }
 
+function isPedidoConcluido(pedido) {
+  const st = (pedido?.status || "").toLowerCase().trim();
+  return st === "concluído" || st === "concluido";
+}
+
+function getStatusMeta(pedido) {
+  const st = (pedido?.status || "Pendente").toLowerCase().trim();
+  if (st === "concluído" || st === "concluido") {
+    return { classeBadge: "status-confirmed", icone: "fa-check", corCalendario: "blue" };
+  }
+  if (st === "em coleta") {
+    return { classeBadge: "status-confirmed", icone: "fa-truck", corCalendario: "yellow" };
+  }
+  return { classeBadge: "status-pending", icone: "fa-clock", corCalendario: "green" };
+}
+
+function normalizarDataPedido(pedido) {
+  if (pedido?.dataISO && /^\d{4}-\d{2}-\d{2}$/.test(pedido.dataISO)) {
+    const [y, m, d] = pedido.dataISO.split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }
+
+  if (typeof pedido?.data === "string" && /^\d{2}\/\d{2}$/.test(pedido.data.trim())) {
+    const [d, m] = pedido.data.trim().split("/").map(Number);
+    const base = new Date(today);
+    const candidato = new Date(base.getFullYear(), m - 1, d);
+    const limitePassado = new Date(base.getFullYear(), base.getMonth(), base.getDate() - 7);
+    if (candidato < limitePassado) {
+      candidato.setFullYear(base.getFullYear() + 1);
+    }
+    return candidato;
+  }
+
+  return null;
+}
+
+function formatarDiaColeta(dataObj, fallbackTexto) {
+  if (!dataObj) return fallbackTexto ? `Será pego em: ${fallbackTexto}` : "A confirmar";
+
+  const hojeZero = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const alvoZero = new Date(dataObj.getFullYear(), dataObj.getMonth(), dataObj.getDate());
+  const diffDias = Math.round((alvoZero - hojeZero) / 86400000);
+
+  const diaMes = `${String(dataObj.getDate()).padStart(2, "0")}/${String(
+    dataObj.getMonth() + 1
+  ).padStart(2, "0")}`;
+  const diaSemana = dayNames[dataObj.getDay()];
+
+  if (diffDias === 0) return `Hoje (${diaMes}) • Será pego hoje`;
+  if (diffDias === 1) return `Amanhã (${diaMes}) • Será pego amanhã`;
+  if (diffDias > 1) return `Será pego em ${diaSemana}, ${diaMes}`;
+  return `Solicitado em: ${diaMes}`;
+}
+
+const diasSemanaExtenso = [
+  "Domingo",
+  "Segunda-feira",
+  "Terça-feira",
+  "Quarta-feira",
+  "Quinta-feira",
+  "Sexta-feira",
+  "Sábado"
+];
+
+function formatarMetaProximaColeta(dataObj, fallbackTexto) {
+  const turno = new Date().getHours() < 12 ? "Manhã" : "Tarde";
+  if (!dataObj) {
+    return fallbackTexto ? `${fallbackTexto} • ${turno}` : `A confirmar • ${turno}`;
+  }
+
+  const diaMes = `${String(dataObj.getDate()).padStart(2, "0")}/${String(
+    dataObj.getMonth() + 1
+  ).padStart(2, "0")}`;
+  const nomeDia = diasSemanaExtenso[dataObj.getDay()];
+
+  return `${nomeDia}, ${diaMes} • ${turno}`;
+}
+
+function atualizarMetricasPerfil(pedidos = pedidosData) {
+  const listaPedidos = Array.isArray(pedidos) ? pedidos : [];
+
+  const totalSolicitacoes =
+    document.getElementById("qts-solicitacao") ||
+    document.querySelector('label[for="qts-solicitacao"]');
+  const pontosEco =
+    document.getElementById("pontoeco") || document.querySelector('label[for="pontoeco"]');
+  const reciclagem =
+    document.getElementById("reciclagem") || document.querySelector('label[for="reciclagem"]');
+
+  const concluidos = listaPedidos.filter(isPedidoConcluido).length;
+  const total = listaPedidos.length;
+  const pontos = concluidos * 20;
+  const pct = total === 0 ? 0 : Math.round((concluidos / total) * 100);
+
+  if (totalSolicitacoes) totalSolicitacoes.textContent = String(total);
+  if (pontosEco) pontosEco.textContent = String(pontos);
+  if (reciclagem) reciclagem.textContent = `${pct}%`;
+}
+
 function renderizarIconePedido(icone, tipo, isPendente) {
   const classePosicao = isPendente ? "iconn" : "icon";
   const iconeResolvido = obterIconePorTipo(tipo, icone);
+  const tipoSeguro = escapeHTML(tipo);
 
-  if (
-    iconeResolvido.includes("/") ||
-    /\.(png|jpg|jpeg|webp|svg)$/i.test(iconeResolvido)
-  ) {
-    return `<img src="${iconeResolvido}" alt="${tipo}" class="${classePosicao}" style="width: 24px; height: 24px; object-fit: contain;">`;
+  if (isImagemResiduo(iconeResolvido)) {
+    return `<img src="${escapeHTML(iconeResolvido)}" alt="${tipoSeguro}" class="pedido-icone ${classePosicao}">`;
   }
 
-  return `<i class="fa-solid ${iconeResolvido} ${classePosicao}"></i>`;
+  const classeFA = iconeResolvido.startsWith("fa-") ? iconeResolvido : `fa-${iconeResolvido}`;
+  return `<i class="fa-solid ${escapeHTML(classeFA)} pedido-icone ${classePosicao}" aria-hidden="true"></i>`;
+}
+
+function renderizarAtividadesRecentes() {
+  const recentContainer = document.getElementById("atividadesRecentesList");
+  if (!recentContainer) return;
+
+  if (pedidosData.length === 0) {
+    recentContainer.innerHTML = "";
+    return;
+  }
+
+  const recentes = pedidosData.slice(0, 3);
+
+  recentContainer.innerHTML = recentes
+    .map((pedido) => {
+      const meta = getStatusMeta(pedido);
+      const isPendente = pedido.status.toLowerCase() === "pendente";
+      const iconeHTML = renderizarIconePedido(pedido.icone, pedido.tipo, isPendente);
+
+      return `
+        <div class="schedule-item">
+          <div class="icon-info">
+            ${iconeHTML}
+            <div>
+              <p class="schedule-title">${escapeHTML(pedido.tipo)}</p>
+              <p class="schedule-time">Solicitado em: ${escapeHTML(pedido.data)}</p>
+            </div>
+          </div>
+          <span class="badge-status ${meta.classeBadge}">
+            ${escapeHTML(pedido.status)} <i class="fa-solid ${meta.icone}" aria-hidden="true"></i>
+          </span>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function renderizarProximaColeta() {
+  const container =
+    document.getElementById("proximaColetaList") || document.querySelector(".schedules-list");
+  const secao = container?.closest(".proxima-recolha, .card-recolha") || null;
+
+  if (!container) return;
+
+  const hojeZero = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+
+  const pedidosAtivos = pedidosData
+    .filter((p) => !isPedidoConcluido(p))
+    .map((pedido) => ({ pedido, dataObj: normalizarDataPedido(pedido) }))
+    .sort((a, b) => {
+      if (!a.dataObj && !b.dataObj) return 0;
+      if (!a.dataObj) return 1;
+      if (!b.dataObj) return -1;
+      return a.dataObj - b.dataObj;
+    });
+
+  if (pedidosAtivos.length === 0) {
+    container.innerHTML = "";
+    if (secao) secao.style.display = "none";
+    return;
+  }
+
+  if (secao) secao.style.display = "";
+
+  const proximo =
+    pedidosAtivos.find((item) => item.dataObj && item.dataObj >= hojeZero) || pedidosAtivos[0];
+
+  const { pedido, dataObj } = proximo;
+  const meta = getStatusMeta(pedido);
+  const iconeResolvido = obterIconePorTipo(pedido.tipo, pedido.icone);
+
+  const tituloEl = document.getElementById("proximaColetaTitulo");
+  const metaEl = document.getElementById("proximaColetaMeta");
+  const chipEl = secao?.querySelector(".proxima-chip");
+  const hojeEl = secao?.querySelector(".today");
+  const iconeImgEl = secao?.querySelector(".proxima-icone");
+
+  if (tituloEl) tituloEl.textContent = pedido.tipo || "Coleta";
+  if (metaEl) metaEl.textContent = formatarMetaProximaColeta(dataObj, pedido.data);
+
+  if (chipEl) {
+    const slug = (pedido.tipo || "Reciclagem").split("/")[0].trim().replace(/\s+/g, "");
+    chipEl.textContent = `#${slug}`;
+  }
+
+  if (hojeEl) {
+    hojeEl.classList.remove("is-tomorrow");
+    if (dataObj) {
+      const alvoZero = new Date(dataObj.getFullYear(), dataObj.getMonth(), dataObj.getDate());
+      const diffDias = Math.round((alvoZero - hojeZero) / 86400000);
+      if (diffDias === 0) {
+        hojeEl.textContent = "Hoje na sua rua";
+      } else if (diffDias === 1) {
+        hojeEl.textContent = "Amanhã na sua rua";
+        hojeEl.classList.add("is-tomorrow");
+      } else {
+        hojeEl.textContent = formatarDiaColeta(dataObj, pedido.data);
+      }
+    }
+  }
+
+  if (iconeImgEl) {
+    if (isImagemResiduo(iconeResolvido)) {
+      iconeImgEl.src = iconeResolvido;
+      iconeImgEl.alt = pedido.tipo || "Ícone de coleta";
+    } else {
+      iconeImgEl.src = "img/iconhome.png";
+      iconeImgEl.alt = "Próxima recolha";
+    }
+  }
+
+  container.innerHTML = `
+    <span class="badge-status ${meta.classeBadge}" data-pickup-date="${dataObj ? formatDateKey(dataObj) : ""}">
+      ${escapeHTML(pedido.status)} <i class="fa-solid ${meta.icone}" aria-hidden="true"></i>
+    </span>
+  `;
+}
+
+function sincronizarEventosCalendario() {
+  Object.keys(sampleEvents).forEach((key) => {
+    delete sampleEvents[key];
+  });
+  ensureTodaySampleEvent();
+
+  pedidosData.forEach((pedido) => {
+    if (isPedidoConcluido(pedido)) return;
+    const dataObj = normalizarDataPedido(pedido);
+    if (!dataObj) return;
+
+    const key = formatDateKey(dataObj);
+    if (!sampleEvents[key]) sampleEvents[key] = [];
+    const { corCalendario } = getStatusMeta(pedido);
+    if (!sampleEvents[key].includes(corCalendario)) {
+      sampleEvents[key].push(corCalendario);
+    }
+  });
+
+  renderCalendar();
 }
 
 export function renderizarPedidos(filtro = filtroAtual) {
   filtroAtual = filtro;
   const listaContainer = document.getElementById("fullRequestsList");
-  if (!listaContainer) return;
 
-  listaContainer.innerHTML = "";
+  if (listaContainer) {
+    const pedidosFiltrados =
+      filtro === "todos"
+        ? pedidosData
+        : pedidosData.filter((p) => p.status.toLowerCase() === filtro.toLowerCase());
 
-  const pedidosFiltrados =
-    filtro === "todos"
-      ? pedidosData
-      : pedidosData.filter((p) => p.status.toLowerCase() === filtro.toLowerCase());
+    if (pedidosFiltrados.length === 0) {
+      listaContainer.innerHTML = `<p style="text-align: center; color: var(--text-gray); font-size: 12px; padding: 20px;">Nenhum pedido encontrado.</p>`;
+    } else {
+      listaContainer.innerHTML = pedidosFiltrados
+        .map((pedido) => {
+          const isPendente = pedido.status.toLowerCase() === "pendente";
+          const badgeStatusClass = isPendente ? "status-pending" : "status-confirmed";
+          const badgeIcon = isPendente ? "fa-clock" : "fa-check";
+          const iconeHTML = renderizarIconePedido(pedido.icone, pedido.tipo, isPendente);
+          const idSeguro = escapeHTML(String(pedido.id));
 
-  if (pedidosFiltrados.length === 0) {
-    listaContainer.innerHTML = `<p style="text-align: center; color: var(--text-gray); font-size: 12px; padding: 20px;">Nenhum pedido encontrado.</p>`;
-  } else {
-    pedidosFiltrados.forEach((pedido) => {
-      let badgeClass = "badge-green";
-      let itemClass = "request-item";
-      const isPendente = pedido.status === "Pendente";
-
-      if (isPendente) {
-        badgeClass = "badge-orange";
-        itemClass = "request-item-pendete";
-      }
-
-      const iconeHTML = renderizarIconePedido(pedido.icone, pedido.tipo, isPendente);
-
-      const itemHTML = `
-        <div class="${itemClass}">
-          ${iconeHTML}
-          <div class="${isPendente ? "info-eletro" : "info"}">
-            <h4>${pedido.tipo}</h4>
-            <p>Solicitado em: ${pedido.data}</p>
-          </div>
-          <span class="${badgeClass}">${pedido.status}</span>
-          <button type="button" class="btn-excluir-pedido" onclick="excluirPedido(${pedido.id})" title="Excluir pedido" aria-label="Excluir pedido" style="background: transparent; border: none; color: #ef4444; cursor: pointer; padding: 6px; margin-left: 4px;">
-            <i class="fa-solid fa-trash"></i>
-          </button>
-        </div>
-      `;
-      listaContainer.innerHTML += itemHTML;
-    });
+          return `
+            <div class="schedule-item">
+              <div class="icon-info">
+                ${iconeHTML}
+                <div>
+                  <p class="schedule-title">${escapeHTML(pedido.tipo)}</p>
+                  <p class="schedule-time">Solicitado em: ${escapeHTML(pedido.data)}</p>
+                </div>
+              </div>
+              <div class="schedule-actions">
+                <span class="badge-status ${badgeStatusClass}">
+                  ${escapeHTML(pedido.status)} <i class="fa-solid ${badgeIcon}" aria-hidden="true"></i>
+                </span>
+                <button type="button" class="btn-excluir-pedido" onclick="excluirPedido('${idSeguro}')" title="Excluir pedido" aria-label="Excluir pedido">
+                  <i class="fa-solid fa-trash" aria-hidden="true"></i>
+                </button>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
   }
 
   const contador = document.getElementById("pedidos");
   if (contador) {
-    contador.innerText = `${pedidosData.length} pedidos`;
+    contador.innerText = `${pedidosData.length} ${pedidosData.length === 1 ? "pedido" : "pedidos"}`;
   }
+
+  atualizarMetricasPerfil();
+  renderizarAtividadesRecentes();
+  renderizarProximaColeta();
+  sincronizarEventosCalendario();
 }
 
-export function excluirPedido(id) {
-  if (!confirm("Deseja realmente excluir este pedido?")) return;
+export async function excluirPedido(id) {
+  if (usuarioAtual?.id) {
+    const { error } = await supabase
+      .from("pontos_coleta")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", usuarioAtual.id);
 
-  pedidosData = pedidosData.filter((pedido) => pedido.id !== id);
+    if (error) {
+      mostrarToast("Erro ao remover no servidor: " + error.message, "erro");
+      return;
+    }
+  }
+
+  pedidosData = pedidosData.filter((pedido) => String(pedido.id) !== String(id));
   salvarPedidosUsuario();
   renderizarPedidos(filtroAtual);
+  mostrarToast("Pedido removido.");
 }
 
 export function filterRequests(status, buttonElement) {
@@ -225,59 +638,100 @@ export function filterRequests(status, buttonElement) {
   renderizarPedidos(status);
 }
 
-export function salvarPedido(event) {
+export async function salvarPedido(event) {
   event.preventDefault();
 
   const formAtual = event.target;
+  const isReport = formAtual?.closest("#screen-reportar") !== null;
+
   const dataInput =
-    formAtual?.querySelector("#campo-data, #dataPreferencia") ||
-    document.getElementById("campo-data") ||
-    document.getElementById("dataPreferencia");
-  const novaDataVal = dataInput ? dataInput.value : "Hoje";
+    formAtual?.querySelector("#dataPreferencia, #campo-data") ||
+    document.getElementById(isReport ? "dataPreferencia" : "campo-data");
+  const novaDataVal = dataInput ? dataInput.value : "";
 
-  let dataFormatada = novaDataVal;
-  if (novaDataVal.includes("-")) {
-    const partes = novaDataVal.split("-");
-    dataFormatada = `${partes[2]}/${partes[1]}`;
-  }
+  const dataISO = /^\d{4}-\d{2}-\d{2}$/.test(novaDataVal) ? novaDataVal : formatDateKey(today);
+  const dataFormatada = formatarDataBR(dataISO);
 
-  const selectResiduo = formAtual?.querySelector("#tipoResiduo") || document.getElementById("tipoResiduo");
+  const selectResiduo =
+    formAtual?.querySelector("#tipoResiduo") || document.getElementById("tipoResiduo");
   const botaoSelecionado =
     formAtual?.querySelector(".tiporesiduo button.selected") ||
     document.querySelector(".tiporesiduo button.selected");
   const dadosBotao = extrairDadosBotao(botaoSelecionado);
 
-  let tipoFinal = "Resíduo";
+  let tipoFinal = isReport ? "Denúncia de Lixo" : "Resíduo";
   let iconeFinal = "fa-box-archive";
 
-  if (selectResiduo && selectResiduo.value) {
+  if (!isReport && (dadosBotao?.nome || tipoResiduoSelecionado)) {
+    tipoFinal = dadosBotao?.nome || tipoResiduoSelecionado;
+    iconeFinal = obterIconePorTipo(tipoFinal, dadosBotao?.icone || iconeResiduoSelecionado);
+  } else if (selectResiduo?.value) {
     tipoFinal = selectResiduo.value.trim();
     iconeFinal = obterIconePorTipo(tipoFinal);
-  } else if (dadosBotao && dadosBotao.nome) {
-    tipoFinal = dadosBotao.nome;
-    iconeFinal = dadosBotao.icone;
-  } else if (tipoResiduoSelecionado) {
-    tipoFinal = tipoResiduoSelecionado;
-    iconeFinal = obterIconePorTipo(tipoFinal, iconeResiduoSelecionado);
   }
 
-  pedidosData.unshift({
+  const outroItem = isReport ? document.getElementById("outroItemReporte")?.value.trim() : "";
+  const observacaoBase = formAtual?.querySelector("textarea")?.value.trim() || "";
+  const observacao = outroItem
+    ? `Item: ${outroItem}${observacaoBase ? " — " + observacaoBase : ""}`
+    : observacaoBase;
+
+  const origem = isReport ? "reportar" : "agendamento";
+  let novoPedido = {
     id: Date.now(),
     tipo: tipoFinal,
     data: dataFormatada,
+    dataISO,
     status: "Pendente",
-    icone: iconeFinal
-  });
+    icone: obterIconePorTipo(tipoFinal, iconeFinal),
+    observacao,
+    origem
+  };
 
+  if (usuarioAtual?.id) {
+    const { data: inserido, error } = await supabase
+      .from("pontos_coleta")
+      .insert([
+        {
+          user_id: usuarioAtual.id,
+          tipo_residuo: tipoFinal,
+          preferred_date: dataISO,
+          notes: observacao || null,
+          origem,
+          status: "Pendente",
+          cep: perfilAtual?.cep || null,
+          cidade: perfilAtual?.cidade || null,
+          uf: perfilAtual?.uf || null,
+          cidade_ibge: perfilAtual?.cidade_ibge || null
+        }
+      ])
+      .select("id, tipo_residuo, preferred_date, notes, origem, status")
+      .single();
+
+    if (error) {
+      mostrarToast("Erro ao enviar ao servidor: " + error.message, "erro");
+      return;
+    }
+
+    if (inserido) {
+      novoPedido = mapearRegistroBancoParaPedido(inserido);
+    }
+  }
+
+  pedidosData.unshift(novoPedido);
   salvarPedidosUsuario();
 
-  alert("Solicitação agendada com sucesso!");
+  mostrarToast(
+    isReport ? "Notificação enviada com sucesso!" : "Solicitação agendada com sucesso!"
+  );
 
-  if (formAtual && typeof formAtual.reset === "function") {
-    formAtual.reset();
-  }
+  formAtual?.reset?.();
+  const grupoOutroItem = document.getElementById("grupoOutroItem");
+  if (grupoOutroItem) grupoOutroItem.hidden = true;
+
   document.querySelectorAll(".tiporesiduo button").forEach((btn) => {
     btn.classList.remove("selected");
+    btn.setAttribute("aria-pressed", "false");
   });
   tipoResiduoSelecionado = null;
   iconeResiduoSelecionado = null;
@@ -286,17 +740,15 @@ export function salvarPedido(event) {
   goToScreen("screen-history");
 }
 
-// --- 4. PERFIL DO USUÁRIO (FOTO + DADOS NO SUPABASE) ---
+// --- 4. PERFIL DO USUÁRIO (SUPABASE) ---
 
 function aplicarFotoAvatar(url) {
   if (!url) return;
+  const safeUrl = String(url).replace(/'/g, "%27");
 
-  const avatarTopo = document.querySelector(".avatar");
-  const avatarPerfil = document.querySelector(".avatar-perfil");
-
-  [avatarTopo, avatarPerfil].forEach((el) => {
+  [document.querySelector(".avatar"), document.querySelector(".avatar-perfil")].forEach((el) => {
     if (el) {
-      el.style.backgroundImage = `url('${url}')`;
+      el.style.backgroundImage = `url('${safeUrl}')`;
       el.style.backgroundSize = "cover";
       el.style.backgroundPosition = "center";
     }
@@ -306,78 +758,48 @@ function aplicarFotoAvatar(url) {
 async function carregarDadosPerfil(userId, emailAuth) {
   const { data: perfil, error } = await supabase
     .from("perfis")
-    .select("nome, endereco, avatar_url")
+    .select("nome, endereco, cep, cidade, uf, cidade_ibge, avatar_url")
     .eq("id", userId)
     .single();
 
   if (error || !perfil) return;
+  perfilAtual = perfil;
 
-  // 1. Preenche inputs da aba Perfil (#nome, #email, #endereco)
   const inputNome = document.getElementById("nome");
   const inputEmail = document.getElementById("email");
+  const inputCep = document.getElementById("cep");
   const inputEndereco = document.getElementById("endereco");
 
   if (inputNome) inputNome.value = perfil.nome || "";
   if (inputEmail) inputEmail.value = emailAuth || "";
+  if (inputCep) inputCep.value = perfil.cep || "";
   if (inputEndereco) inputEndereco.value = perfil.endereco || "";
 
-  // 2. Atualiza cabeçalho e card do Perfil
   const headerNome = document.getElementById("header-nome");
   const headerEndereco = document.getElementById("header-endereco");
+  const headerCep = document.getElementById("header-cep");
   const cardNome = document.querySelector(".perfil-info");
   const cardEmail = document.querySelector(".perfil-sub");
 
   if (headerNome && perfil.nome) headerNome.textContent = perfil.nome;
   if (cardNome && perfil.nome) cardNome.textContent = perfil.nome;
   if (headerEndereco && perfil.endereco) headerEndereco.textContent = perfil.endereco;
+  if (headerCep) {
+    headerCep.textContent = [perfil.cep, perfil.cidade && `${perfil.cidade}/${perfil.uf}`]
+      .filter(Boolean)
+      .join(" • ");
+  }
   if (cardEmail && emailAuth) {
-    cardEmail.innerHTML = `${emailAuth}<i class="fa-solid fa-check"></i>`;
+    cardEmail.textContent = emailAuth;
+    const checkIcon = document.createElement("i");
+    checkIcon.className = "fa-solid fa-check";
+    checkIcon.setAttribute("aria-hidden", "true");
+    cardEmail.appendChild(checkIcon);
   }
 
-  // 3. Aplica a foto salva nos dois círculos (.avatar e .avatar-perfil)
   if (perfil.avatar_url) {
     aplicarFotoAvatar(perfil.avatar_url);
   }
-}
-
-export async function handleUploadAvatar(event) {
-  const file = event.target.files?.[0];
-  if (!file || !usuarioAtual) return;
-
-  // Pré-visualização imediata na tela antes mesmo de concluir o upload
-  const previewUrl = URL.createObjectURL(file);
-  aplicarFotoAvatar(previewUrl);
-
-  const extensao = file.name.split(".").pop();
-  const caminhoArquivo = `${usuarioAtual.id}/avatar_${Date.now()}.${extensao}`;
-
-  const { error: uploadError } = await supabase.storage
-    .from("avatars")
-    .upload(caminhoArquivo, file, { upsert: true });
-
-  if (uploadError) {
-    alert("Erro ao enviar foto: " + uploadError.message);
-    return;
-  }
-
-  const { data: publicUrlData } = supabase.storage
-    .from("avatars")
-    .getPublicUrl(caminhoArquivo);
-
-  const novaUrl = publicUrlData.publicUrl;
-
-  const { error: dbError } = await supabase
-    .from("perfis")
-    .update({ avatar_url: novaUrl })
-    .eq("id", usuarioAtual.id);
-
-  if (dbError) {
-    alert("Foto enviada, mas erro ao salvar no perfil: " + dbError.message);
-    return;
-  }
-
-  aplicarFotoAvatar(novaUrl);
-  alert("Foto de perfil atualizada com sucesso!");
 }
 
 export async function salvarDadosPerfil(event) {
@@ -386,92 +808,101 @@ export async function salvarDadosPerfil(event) {
 
   const novoNome = document.getElementById("nome")?.value.trim();
   const novoEmail = document.getElementById("email")?.value.trim();
+  const novoCep = document.getElementById("cep")?.value.trim();
   const novoEndereco = document.getElementById("endereco")?.value.trim();
+
+  const dadosCep = await buscarDadosPorCep(novoCep);
 
   const { error: perfilError } = await supabase
     .from("perfis")
     .update({
       nome: novoNome,
-      endereco: novoEndereco
+      cep: dadosCep?.cep || novoCep || null,
+      endereco: novoEndereco || dadosCep?.endereco || null,
+      cidade: dadosCep?.cidade || perfilAtual?.cidade || null,
+      uf: dadosCep?.uf || perfilAtual?.uf || null,
+      cidade_ibge: dadosCep?.cidade_ibge || perfilAtual?.cidade_ibge || null
     })
     .eq("id", usuarioAtual.id);
 
   if (perfilError) {
-    alert("Erro ao salvar dados: " + perfilError.message);
+    mostrarToast("Erro ao salvar dados: " + perfilError.message, "erro");
     return;
   }
 
   if (novoEmail && novoEmail !== usuarioAtual.email) {
-    const { error: emailError } = await supabase.auth.updateUser({
-      email: novoEmail
-    });
+    const { error: emailError } = await supabase.auth.updateUser({ email: novoEmail });
     if (emailError) {
-      alert("Dados salvos, mas aviso ao atualizar e-mail: " + emailError.message);
+      mostrarToast("Dados salvos; aviso ao atualizar e-mail.", "aviso");
     }
   }
 
   await carregarDadosPerfil(usuarioAtual.id, novoEmail || usuarioAtual.email);
-  alert("Alterações salvas com sucesso!");
+  mostrarToast("Alterações salvas com sucesso!");
 }
 
-// Expõe funções globais usadas nos atributos onclick do HTML
-window.goToScreen = goToScreen;
-window.switchTab = switchTab;
-window.filterRequests = filterRequests;
-window.salvarPedido = salvarPedido;
-window.excluirPedido = excluirPedido;
-window.sairDoSistema = sairDoSistema;
-window.salvarDadosPerfil = salvarDadosPerfil;
-window.ativarBotao = ativarBotao;
+export async function handleUploadAvatar(event) {
+  const file = event.target.files?.[0];
+  if (!file || !usuarioAtual) return;
 
-// --- 5. INICIALIZAÇÃO ÚNICA ---
+  const previewUrl = URL.createObjectURL(file);
+  aplicarFotoAvatar(previewUrl);
 
-document.addEventListener("DOMContentLoaded", async () => {
-  const cidadaoPerfil = await verificarAcesso("cidadao");
-  if (!cidadaoPerfil) return;
+  const extensao = file.name.split(".").pop() || "png";
+  const caminhoArquivo = `${usuarioAtual.id}/avatar_${Date.now()}.${extensao}`;
 
-  const { data: { user } } = await supabase.auth.getUser();
-  usuarioAtual = user;
-  if (usuarioAtual) {
-    await carregarDadosPerfil(usuarioAtual.id, usuarioAtual.email);
+  const { error: uploadError } = await supabase.storage
+    .from("avatars")
+    .upload(caminhoArquivo, file, { upsert: true });
+
+  if (uploadError) {
+    URL.revokeObjectURL(previewUrl);
+    mostrarToast("Erro ao enviar foto: " + uploadError.message, "erro");
+    return;
   }
 
-  carregarPedidosUsuario();
-  renderizarPedidos("todos");
+  const { data: publicUrlData } = supabase.storage.from("avatars").getPublicUrl(caminhoArquivo);
+  const novaUrl = publicUrlData.publicUrl;
 
-  document.querySelectorAll(".tiporesiduo button").forEach((btn) => {
-    btn.addEventListener("click", ativarBotao);
-  });
+  const { error: dbError } = await supabase
+    .from("perfis")
+    .update({ avatar_url: novaUrl })
+    .eq("id", usuarioAtual.id);
 
-  document.getElementById("upload-avatar")?.addEventListener("change", handleUploadAvatar);
-  document.getElementById("btnSalvarPerfil")?.addEventListener("click", salvarDadosPerfil);
-});
+  URL.revokeObjectURL(previewUrl);
 
-if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("./service-worker.js");
+  if (dbError) {
+    mostrarToast("Foto enviada, mas erro ao salvar no perfil.", "aviso");
+    return;
+  }
+
+  aplicarFotoAvatar(novaUrl);
+  mostrarToast("Foto de perfil atualizada com sucesso!");
 }
 
-// --- 6. CALENDARIO ---
+// --- 5. CALENDÁRIO SEMANAL ---
 
-document.addEventListener("DOMContentLoaded", () => {
 const monthNames = [
-  "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
-  "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
+  "Janeiro",
+  "Fevereiro",
+  "Março",
+  "Abril",
+  "Maio",
+  "Junho",
+  "Julho",
+  "Agosto",
+  "Setembro",
+  "Outubro",
+  "Novembro",
+  "Dezembro"
 ];
-
-// Começa em DOM porque startOfWeek usa getDay() (0 = Domingo)
 const dayNames = ["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"];
 
 let today = new Date();
 let referenceDate = new Date(today);
-
-let monthYearEl;
-let calendarWeekEl;
-let prevBtn;
-let nextBtn;
-let exitBtn;
-
 const sampleEvents = {};
+let calendarInitialized = false;
+let calendarIntervalId = null;
 
 function formatDateKey(date) {
   const y = date.getFullYear();
@@ -496,10 +927,9 @@ function ensureTodaySampleEvent() {
 }
 
 function renderCalendar() {
-  if (!monthYearEl || !calendarWeekEl) {
-    console.warn("Elementos #month-year ou #calendar-week não encontrados no DOM.");
-    return;
-  }
+  const monthYearEl = document.getElementById("month-year");
+  const calendarWeekEl = document.getElementById("calendar-week");
+  if (!monthYearEl || !calendarWeekEl) return;
 
   const startOfWeek = new Date(referenceDate);
   startOfWeek.setHours(0, 0, 0, 0);
@@ -518,40 +948,30 @@ function renderCalendar() {
     currentDay.setDate(startOfWeek.getDate() + i);
 
     const dayCol = document.createElement("div");
-    dayCol.classList.add("day-column");
-
-    if (currentDay.getMonth() === activeMonth) {
-      dayCol.classList.add("current-month");
-    } else {
-      dayCol.classList.add("other-month");
-    }
-
-    if (isSameDate(currentDay, today)) {
-      dayCol.classList.add("today");
-    }
+    dayCol.className = "day-column";
+    dayCol.classList.add(currentDay.getMonth() === activeMonth ? "current-month" : "other-month");
+    if (isSameDate(currentDay, today)) dayCol.classList.add("today");
 
     const dayNameEl = document.createElement("span");
-    dayNameEl.classList.add("day-name");
+    dayNameEl.className = "day-name";
     dayNameEl.textContent = dayNames[i];
 
     const dayNumberEl = document.createElement("span");
-    dayNumberEl.classList.add("day-number");
+    dayNumberEl.className = "day-number";
     dayNumberEl.textContent = String(currentDay.getDate()).padStart(2, "0");
 
-    dayCol.appendChild(dayNameEl);
-    dayCol.appendChild(dayNumberEl);
+    dayCol.append(dayNameEl, dayNumberEl);
 
     const dateKey = formatDateKey(currentDay);
     if (sampleEvents[dateKey]) {
+      dayCol.classList.add("has-pickup");
       const dotsContainer = document.createElement("div");
-      dotsContainer.classList.add("event-dots");
-
+      dotsContainer.className = "event-dots";
       sampleEvents[dateKey].forEach((color) => {
         const dot = document.createElement("span");
-        dot.classList.add("dot", color);
+        dot.className = `event-dot dot-${color}`;
         dotsContainer.appendChild(dot);
       });
-
       dayCol.appendChild(dotsContainer);
     }
 
@@ -559,69 +979,87 @@ function renderCalendar() {
   }
 }
 
-function initCalendar() {
-  monthYearEl = document.getElementById("month-year");
-  calendarWeekEl = document.getElementById("calendar-week");
-  prevBtn = document.getElementById("prev-week");
-  nextBtn = document.getElementById("next-week");
-  exitBtn = document.querySelector(".btn-sair");
-
-  ensureTodaySampleEvent();
-
-  prevBtn?.addEventListener("click", () => {
-    referenceDate.setDate(referenceDate.getDate() - 7);
-    renderCalendar();
-  });
-
-  nextBtn?.addEventListener("click", () => {
-    referenceDate.setDate(referenceDate.getDate() + 7);
-    renderCalendar();
-  });
-
-  exitBtn?.addEventListener("click", async () => {
-    try {
-      const capacitorApp = await import("@capacitor/app");
-      await capacitorApp.App.exitApp();
-    } catch (err) {
-      console.warn("App.exitApp() indisponível neste ambiente:", err);
-    }
-  });
-
-  setInterval(() => {
-    const now = new Date();
-    if (!isSameDate(now, today)) {
-      const wasOnToday = isSameDate(referenceDate, today);
-      today = now;
-      ensureTodaySampleEvent();
-      if (wasOnToday) {
-        referenceDate = new Date(today);
-      }
-      renderCalendar();
-    }
-  }, 60000);
-
+export function changeWeek(direction) {
+  referenceDate.setDate(referenceDate.getDate() + direction * 7);
   renderCalendar();
 }
 
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", initCalendar);
-} else {
-  initCalendar();
+export function goToToday() {
+  today = new Date();
+  referenceDate = new Date(today);
+  ensureTodaySampleEvent();
+  renderCalendar();
+  renderizarProximaColeta();
 }
 
-});
+function initCalendar() {
+  if (calendarInitialized) return;
+  calendarInitialized = true;
 
-document.addEventListener('DOMContentLoaded', () => {
-  const inputData = document.getElementById('dataPreferencia') || document.getElementById('campo-data');
-  if (!inputData) {
-    console.warn('Input de data não encontrado no DOM.');
-    return;
-  }
+  ensureTodaySampleEvent();
+  renderCalendar();
 
-  // Exemplo: bloquear datas anteriores a hoje (fuso local)
-  const hoje = new Date();
-  const yyyy = hoje.getFullYear();
-  const mm = String(hoje.getMonth() + 1).padStart(2, '0');
-  const dd = String(hoje.getDate()).padStart(2, '0');
-  inputData.min = `${yyyy}-${mm}-${dd}`;
+  if (calendarIntervalId) clearInterval(calendarIntervalId);
+  calendarIntervalId = setInterval(() => {
+    const agora = new Date();
+    if (!isSameDate(agora, today)) {
+      today = agora;
+      referenceDate = new Date(today);
+      ensureTodaySampleEvent();
+      renderCalendar();
+      renderizarProximaColeta();
+    }
+  }, 60000);
+}
+
+// --- 6. INICIALIZAÇÃO ---
+
+window.goToScreen = goToScreen;
+window.switchTab = switchTab;
+window.ativarBotao = ativarBotao;
+window.atualizarItensReporte = atualizarItensReporte;
+window.renderizarPedidos = renderizarPedidos;
+window.excluirPedido = excluirPedido;
+window.filterRequests = filterRequests;
+window.salvarPedido = salvarPedido;
+window.salvarDadosPerfil = salvarDadosPerfil;
+window.handleUploadAvatar = handleUploadAvatar;
+window.changeWeek = changeWeek;
+window.goToToday = goToToday;
+window.sairDoSistema = sairDoSistema;
+
+document.addEventListener("DOMContentLoaded", async () => {
+  const perfil = await verificarAcesso("cidadao");
+  if (!perfil) return;
+
+  const {
+    data: { user }
+  } = await supabase.auth.getUser();
+  usuarioAtual = user || { id: perfil.id, email: perfil.email || "" };
+
+  initCalendar();
+  await carregarDadosPerfil(usuarioAtual.id, usuarioAtual.email);
+  await carregarPedidosUsuario();
+  renderizarPedidos("todos");
+
+  document
+    .querySelectorAll("#screen-agendar form, #screen-reportar form")
+    .forEach((form) => form.addEventListener("submit", salvarPedido));
+
+  document.getElementById("formPerfil")?.addEventListener("submit", salvarDadosPerfil);
+  document.getElementById("avatarInput")?.addEventListener("change", handleUploadAvatar);
+  document.getElementById("tipoResiduo")?.addEventListener("change", atualizarItensReporte);
+
+  document.querySelectorAll(".tiporesiduo button").forEach((btn) => {
+    btn.addEventListener("click", ativarBotao);
+  });
+
+  document.getElementById("cep")?.addEventListener("blur", async (e) => {
+    const dadosCep = await buscarDadosPorCep(e.target.value);
+    if (!dadosCep) return;
+    const endInput = document.getElementById("endereco");
+    if (endInput && !endInput.value.trim() && dadosCep.endereco) {
+      endInput.value = dadosCep.endereco;
+    }
+  });
 });
