@@ -62,11 +62,17 @@ body {
 .header {
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    min-height: 100px;
-    padding: 10px 0;
+    justify-content: flex-end; /* empurra o conteúdo e a barra para a base */
+    height: 100px;
+    padding: 10px 0 0; /* sem padding embaixo para o loader encostar na borda */
     flex-shrink: 0;
     position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 40;
+    background: url(img/fundo03.jpg) no-repeat;
+    overflow: hidden; /* evita que o glow vaze fora da divisão */
 }
 
 .header p {
@@ -74,10 +80,10 @@ body {
     display: flex;
     align-items: center;
     justify-content: center;
-    margin-top: 5px;
     color: var(--text-white);
     font-size: 12px;
     text-align: center;
+    margin-bottom: 8px; /* respiro só acima do loader */
 }
 
 .app-header {
@@ -86,6 +92,7 @@ body {
     justify-content: space-between;
     align-items: center;
     gap: 10px;
+
 }
 
 .avatar-box {
@@ -213,39 +220,81 @@ body {
     }
 }
 
-/* --- LOADER --- */
+/* --- LOADER COMO DIVISÃO --- */
 .loader {
     position: relative;
     width: 100%;
-    height: 3px;
-    background: linear-gradient(to right, transparent, #28AE60, transparent);
+    height: 4px; /* 3px–5px fica bem nítido como divisória */
+    margin: 0;
+    border-radius: 0; /* reto encosta melhor na borda da imagem */
+    background: rgba(40, 174, 96, 0.2);
     overflow: hidden;
-    box-shadow: 0 10px 20px rgba(0, 0, 0, 0.3);
     flex-shrink: 0;
 }
 
+.loader::before,
 .loader::after {
     content: '';
     position: absolute;
-    translate: -200px 0;
-    width: 150px;
-    height: 100%;
-    background: linear-gradient(to right, transparent, #00ff95, transparent);
-    animation: slide 1s infinite;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    border-radius: 999px;
+    will-change: transform;
 }
 
-@keyframes slide {
+/* Feixe principal mais nítido */
+.loader::after {
+    width: 42%;
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(40, 174, 96, 0.45) 35%,
+        #00ff95 50%,
+        rgba(40, 174, 96, 0.45) 65%,
+        transparent 100%
+    );
+    filter: drop-shadow(0 0 6px rgba(0, 255, 149, 0.85));
+    animation: loader-beam 2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Rastro secundário para dar profundidade */
+.loader::before {
+    width: 70%;
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(0, 255, 149, 0.18) 50%,
+        transparent 100%
+    );
+    animation: loader-trail 2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes loader-beam {
+    0% {
+        transform: translateX(-110%);
+    }
     100% {
-        translate: 300px 0;
+        transform: translateX(340%);
     }
 }
 
+@keyframes loader-trail {
+    0% {
+        transform: translateX(-130%);
+    }
+    100% {
+        transform: translateX(220%);
+    }
+}
 /* --- ÁREA DE CONTEÚDO (TELAS) --- */
 .app-content {
     flex: 1;
     overflow-y: auto;
     overflow-x: hidden;
     -webkit-overflow-scrolling: touch;
+    padding-top: 95px; /* ajuste se o header passar de ~112px */
+    padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px));
 }
 
 .screen {
@@ -380,13 +429,6 @@ body {
     background: var(--bg-white-transparente);
 }
 
-/* ==================== PRÓXIMA RECOLHA ==================== */
-@property --a {
-    syntax: "<angle>";
-    inherits: false;
-    initial-value: 0deg;
-}
-
 .pedido-icone {
     width: 50px;
 }
@@ -468,81 +510,14 @@ body {
     }
 }
 
-/* ==================== PRÓXIMA RECOLHA (LAYOUT DE REFERÊNCIA) ==================== */
-.flor {
-    width: 55px;
-    height: 55px;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-content: space-between;
-    animation: loading-rotate 3s linear infinite;
-    position: fixed;
-    right: 40px;
-    z-index: 9999;
+/* Propriedade necessária para animar a borda cônica */
+@property --a {
+    syntax: "<angle>";
+    inherits: false;
+    initial-value: 0deg;
 }
 
-.item {
-    width: 26px;
-    height: 26px;
-    display: block;
-    box-sizing: border-box;
-}
-
-.item:nth-of-type(1) {
-    background-color: #50DE68;
-    border-radius: 13px 13px 0 13px;
-    border-left: #ffffff 3px solid;
-    border-top: #f7f7f7 3px solid;
-}
-
-.item:nth-of-type(2) {
-    background-color: rgb(32, 80, 46);
-    border-radius: 13px 13px 13px 0;
-    border-right: #ffffff 3px solid;
-    border-top: #f7f7f7 3px solid;
-}
-
-.item:nth-of-type(3) {
-    background-color: rgb(0, 255, 55);
-    border-radius: 13px 0 13px 13px;
-    border-left: #ffffff 3px solid;
-    border-bottom: #f7f7f7 3px solid;
-}
-
-.item:nth-of-type(4) {
-    background-color: rgb(32, 182, 32);
-    border-radius: 0 13px 13px 13px;
-    border-right: #ffffff 3px solid;
-    border-bottom: #f7f7f7 3px solid;
-}
-
-@keyframes loading-rotate {
-    0% {
-        transform: scale(1) rotate(0);
-    }
-
-    20% {
-        transform: scale(1) rotate(72deg);
-    }
-
-    40% {
-        transform: scale(0.5) rotate(144deg);
-    }
-
-    60% {
-        transform: scale(0.5) rotate(216deg);
-    }
-
-    80% {
-        transform: scale(1) rotate(288deg);
-    }
-
-    100% {
-        transform: scale(1) rotate(360deg);
-    }
-}
-
+/* ==================== PRÓXIMA RECOLHA ==================== */
 .proxima-recolha {
     position: relative;
     isolation: isolate;
@@ -565,11 +540,13 @@ body {
     padding: 2px;
     border-radius: inherit;
     pointer-events: none;
-    background: conic-gradient(from var(--a),
-            #27272a 0 70%,
-            #8bfaa3 85%,
-            #22ee22 92%,
-            #27272a);
+    background: conic-gradient(
+        from var(--a),
+        #27272a 0 70%,
+        #8bfaa3 85%,
+        #22ee22 92%,
+        #27272a
+    );
     -webkit-mask:
         linear-gradient(#000 0 0) content-box,
         linear-gradient(#000 0 0);
@@ -581,55 +558,42 @@ body {
     animation: csb 4s linear infinite;
 }
 
-.proxima-recolha b {
-    display: block;
-    margin-bottom: 6px;
-    font-size: 18px;
-    color: #fafafa;
-}
-
 @keyframes csb {
     to {
         --a: 360deg;
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .proxima-recolha::before {
-        animation: none !important;
-        transition: none !important;
-    }
-}
-
 .proxima-topo {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 12px;
     min-width: 0;
 }
 
 .proxima-icone {
-    width: 64px;
-    height: 64px;
+    width: 56px;
+    height: 56px;
     object-fit: contain;
     flex-shrink: 0;
 }
 
 .proxima-detalhes {
+    flex: 1 1 auto;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 2px;
-    min-width: 0;
 }
 
 .proxima-eyebrow {
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 500;
     color: var(--text-gray);
 }
 
 .proxima-titulo {
-    font-size: clamp(19px, 5vw, 24px);
+    font-size: clamp(18px, 4.8vw, 23px);
     font-weight: 700;
     color: var(--text-white);
     line-height: 1.15;
@@ -641,6 +605,65 @@ body {
     margin-top: 2px;
 }
 
+/* Flor presa dentro do card, à direita */
+.flor {
+    width: 55px;
+    height: 55px;
+    flex-shrink: 0;
+    margin-left: auto;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-content: space-between;
+    animation: loading-rotate 3s linear infinite;
+    will-change: transform;
+}
+
+.item {
+    width: 26px;
+    height: 26px;
+    display: block;
+    box-sizing: border-box;
+}
+
+.item:nth-of-type(1) {
+    background-color: #50DE68;
+    border-radius: 13px 13px 0 13px;
+    border-left: 3px solid #ffffff;
+    border-top: 3px solid #f7f7f7;
+}
+
+.item:nth-of-type(2) {
+    background-color: rgb(32, 80, 46);
+    border-radius: 13px 13px 13px 0;
+    border-right: 3px solid #ffffff;
+    border-top: 3px solid #f7f7f7;
+}
+
+.item:nth-of-type(3) {
+    background-color: rgb(0, 255, 55);
+    border-radius: 13px 0 13px 13px;
+    border-left: 3px solid #ffffff;
+    border-bottom: 3px solid #f7f7f7;
+}
+
+.item:nth-of-type(4) {
+    background-color: rgb(32, 182, 32);
+    border-radius: 0 13px 13px 13px;
+    border-right: 3px solid #ffffff;
+    border-bottom: 3px solid #f7f7f7;
+}
+
+@keyframes loading-rotate {
+    0%   { transform: scale(1) rotate(0deg); }
+    20%  { transform: scale(1) rotate(72deg); }
+    40%  { transform: scale(0.5) rotate(144deg); }
+    60%  { transform: scale(0.5) rotate(216deg); }
+    80%  { transform: scale(1) rotate(288deg); }
+    100% { transform: scale(1) rotate(360deg); }
+}
+
+/* Rodapé e badges */
 .proxima-rodape {
     display: flex;
     align-items: center;
@@ -668,8 +691,6 @@ body {
     color: var(--text-white);
     font-size: 12px;
     font-weight: 500;
-    margin-bottom: 0;
-    text-transform: none;
 }
 
 .proxima-recolha .schedules-list {
@@ -699,28 +720,11 @@ body {
     white-space: nowrap;
 }
 
-/* --- CORES DE STATUS (GLOBAL: PRÓXIMA COLETA, ATIVIDADE RECENTE E HISTÓRICO) --- */
-
-/* Pendente = Laranja */
-.badge-status.status-pending {
-    background: rgba(245, 158, 11, 0.16);
-    color: var(--accent-amber);
-    border: 1px solid rgba(245, 158, 11, 0.45);
-}
-
-/* Confirmado = Verde */
-.badge-status.status-confirmed {
-    background: rgba(0, 210, 106, 0.16);
-    color: var(--accent-green);
-    border: 1px solid rgba(0, 210, 106, 0.45);
-}
-
-/* Amanhã = Azul */
-.badge-status.status-waiting,
-.proxima-recolha .today.is-tomorrow {
-    background: rgba(147, 197, 253, 0.16);
-    color: var(--accent-blue);
-    border: 1px solid rgba(147, 197, 253, 0.45);
+@media (prefers-reduced-motion: reduce) {
+    .proxima-recolha::before,
+    .flor {
+        animation: none !important;
+    }
 }
 
 /* ==================== ATIVIDADE RECENTE & HISTÓRICO ==================== */
@@ -823,6 +827,7 @@ body {
 }
 
 /* --- TÍTULOS E SEÇÕES --- */
+
 .section-title {
     margin: 12px 0 10px;
     font-size: 15px;
@@ -850,6 +855,7 @@ body {
 }
 
 /* --- AÇÕES RÁPIDAS --- */
+
 .actions-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1181,7 +1187,6 @@ body {
 }
 
 /* --- NAVEGAÇÃO INFERIOR --- */
-
 .bottom-nav {
   position: fixed;
   inset-inline: 0;
@@ -1191,14 +1196,25 @@ body {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
   padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
-  background: var(--bg-card-transparente);
+  background: rgba(11, 17, 24, 0.92); /* opaco o bastante para não vazar texto */
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   isolation: isolate;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  max-width: 100vw;
+  z-index: 999; /* acima de cards, overlays leves e do .header se necessário */
+  transform: translateZ(0); /* estabiliza camada em alguns browsers mobile */
 }
 
 .nav-btn {
+  --tab-color: #00e676;
+  --tab-glow: rgba(0, 230, 118, 0.55);
+
   position: relative;
   display: flex;
   flex-direction: column;
@@ -1209,25 +1225,14 @@ body {
   padding: 8px 4px;
   border: 0;
   border-top: 1px solid #4e4d4d;
-  border-radius: 5px;
+  border-radius: 10px;
   background: transparent;
   box-shadow: 0 0 5px 1px rgba(0, 0, 0, 0.25);
   color: #7c8583;
   cursor: pointer;
-  transition: all 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  overflow: hidden;
+  transition: color 200ms ease, background 200ms ease, box-shadow 200ms ease, transform 150ms ease;
   -webkit-tap-highlight-color: transparent;
-}
-
-
-.nav-btn::before {
-  content: "";
-  position: absolute;
-  inset: -1.5px;
-  border-radius: 20px;
-  background: transparent;
-  z-index: -1;
-  opacity: 0;
-  transition: opacity 200ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .nav-btn i {
@@ -1241,83 +1246,49 @@ body {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.02em;
-  text-shadow:
-    -1px -1px 1px rgba(224, 224, 224, 0.08),
-    0 2px 3px rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 3px rgba(0, 0, 0, 0.35);
   transition: color 150ms linear, text-shadow 150ms linear;
 }
 
-/* Efeito do botão ativo ("pressionado" no fundo) */
-.nav-btn.active,
-.nav-btn[aria-current="page"] {
-  background: linear-gradient(to bottom, #161616, #1d1d1d);
+/* Linha superior iluminada no estado ativo */
+.nav-btn::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: 14%;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--tab-color), transparent);
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.nav-btn:is(.active, [aria-current="page"]) {
+  background: linear-gradient(to bottom, #141716, #1c201e);
   border-top-color: transparent;
-  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.65);
-  color: #00e676;
+  color: var(--tab-color);
+  box-shadow:
+    inset 0 2px 8px rgba(0, 0, 0, 0.7),
+    0 0 14px -4px var(--tab-glow);
 }
 
-.nav-btn.active i,
-.nav-btn.active span,
-.nav-btn[aria-current="page"] i,
-.nav-btn[aria-current="page"] span {
-  color: #00e676;
-  text-shadow: 0 0 12px rgba(0, 230, 118, 0.7);
-}
-
-.nav-btn.active::before,
-.nav-btn[aria-current="page"]::before {
+.nav-btn:is(.active, [aria-current="page"])::before {
   opacity: 1;
-  background: linear-gradient(
-      to bottom,
-      transparent 12%,
-      #00e676,
-      transparent 88%
-    ),
-    linear-gradient(
-      to left,
-      transparent 12%,
-      #00e676,
-      transparent 88%
-    );
 }
 
-/* 1. Início - Verde neon */
-.nav-btn:nth-child(1).active { color: #00e676; }
-.nav-btn:nth-child(1).active i,
-.nav-btn:nth-child(1).active span { color: #00e676; text-shadow: 0 0 12px rgba(0, 230, 118, 0.75); }
-.nav-btn:nth-child(1).active::before {
-  background: linear-gradient(to bottom, transparent 12%, #00e676, transparent 88%),
-              linear-gradient(to left, transparent 12%, #00e676, transparent 88%);
+.nav-btn:is(.active, [aria-current="page"]) :is(i, span) {
+  color: var(--tab-color);
+  text-shadow: 0 0 12px var(--tab-glow);
 }
 
-/* 2. Agendar - Amarelo */
-.nav-btn:nth-child(2).active { color: #ffd700; }
-.nav-btn:nth-child(2).active i,
-.nav-btn:nth-child(2).active span { color: #ffd700; text-shadow: 0 0 12px rgba(230, 184, 0, 0.75); }
-.nav-btn:nth-child(2).active::before {
-  background: linear-gradient(to bottom, transparent 12%, #e6b800, transparent 88%),
-              linear-gradient(to left, transparent 12%, #e6b800, transparent 88%);
-}
-
-/* 3. Pedidos - Laranja */
-.nav-btn:nth-child(3).active { color: #ff8c00; }
-.nav-btn:nth-child(3).active i,
-.nav-btn:nth-child(3).active span { color: #ff8c00; text-shadow: 0 0 12px rgba(199, 107, 0, 0.75); }
-.nav-btn:nth-child(3).active::before {
-  background: linear-gradient(to bottom, transparent 12%, #c76b00, transparent 88%),
-              linear-gradient(to left, transparent 12%, #c76b00, transparent 88%);
-}
-
-/* 4. Perfil - Azul gelo */
-.nav-btn:nth-child(4).active { color: #add8e6; }
-.nav-btn:nth-child(4).active i,
-.nav-btn:nth-child(4).active span { color: #add8e6; text-shadow: 0 0 12px rgba(127, 168, 196, 0.75); }
-.nav-btn:nth-child(4).active::before {
-  background: linear-gradient(to bottom, transparent 12%, #7fa8c4, transparent 88%),
-              linear-gradient(to left, transparent 12%, #7fa8c4, transparent 88%);
-}
+/* Cores por aba (valem para .active E aria-current="page") */
+.nav-btn:nth-child(1) { --tab-color: #00e676; --tab-glow: rgba(0, 230, 118, 0.65); }
+.nav-btn:nth-child(2) { --tab-color: #ffd700; --tab-glow: rgba(255, 215, 0, 0.65); }
+.nav-btn:nth-child(3) { --tab-color: #ff8c00; --tab-glow: rgba(255, 140, 0, 0.65); }
+.nav-btn:nth-child(4) { --tab-color: #add8e6; --tab-glow: rgba(173, 216, 230, 0.65); }
 
 /* --- HISTÓRICO DE PEDIDO --- */
+
 .pedido-box {
     display: flex;
     justify-content: space-between;
