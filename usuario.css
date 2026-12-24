@@ -431,7 +431,7 @@ body {
     justify-content: flex-end;
     padding: 10px 0 0;
     z-index: 40;
-    background: url(img/fundo03.jpg) center / cover no-repeat;
+    background: url(img/fundo03.jpg);
     overflow: hidden;
 }
 
@@ -441,13 +441,13 @@ body {
     align-items: center;
     justify-content: center;
     color: var(--text-white);
-    font-size: 12px;
+    font-size: 14px;
     text-align: center;
     margin-bottom: 5px;
 }
 
 .app-header {
-    padding: 0 15px;
+    padding: 0 10px;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -856,7 +856,7 @@ body {
     display: flex;
     align-items: center;
     justify-content: center;
-    margin-top: 10px;
+    margin: 10px;
     font-size: 15px;
     flex-direction: column;
     gap: 5px;
