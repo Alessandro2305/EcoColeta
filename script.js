@@ -4,6 +4,10 @@ import { verificarAcesso, sairDoSistema } from "./auth.js";
 let usuarioAtual = null;
 let perfilAtual = null;
 let toastTimeoutId = null;
+let canalRealtimeCidadao = null;
+let listenersGlobaisRegistrados = false;
+let logoutEmAndamento = false;
+let sincronizacaoEmAndamento = false;
 
 export async function buscarDadosPorCep(cepBruto) {
   const cep = String(cepBruto || "").replace(/\D/g, "");
@@ -391,7 +395,9 @@ function atualizarMetricasPerfil(pedidos = pedidosData) {
 
   const concluidos = listaPedidos.filter(isPedidoConcluido).length;
   const total = listaPedidos.length;
-  const pontos = concluidos * 20;
+  const pontos = Number.isFinite(Number(perfilAtual?.pontos_eco))
+    ? Number(perfilAtual.pontos_eco)
+    : 0;
   const pct = total === 0 ? 0 : Math.round((concluidos / total) * 100);
 
   if (totalSolicitacoes) totalSolicitacoes.textContent = String(total);
@@ -565,9 +571,8 @@ export function renderizarPedidos(filtro = filtroAtual) {
     } else {
       listaContainer.innerHTML = pedidosFiltrados
         .map((pedido) => {
+          const meta = getStatusMeta(pedido);
           const isPendente = pedido.status.toLowerCase() === "pendente";
-          const badgeStatusClass = isPendente ? "status-pending" : "status-confirmed";
-          const badgeIcon = isPendente ? "fa-clock" : "fa-check";
           const iconeHTML = renderizarIconePedido(pedido.icone, pedido.tipo, isPendente);
           const idSeguro = escapeHTML(String(pedido.id));
 
@@ -581,8 +586,8 @@ export function renderizarPedidos(filtro = filtroAtual) {
                 </div>
               </div>
               <div class="schedule-actions">
-                <span class="badge-status ${badgeStatusClass}">
-                  ${escapeHTML(pedido.status)} <i class="fa-solid ${badgeIcon}" aria-hidden="true"></i>
+                <span class="badge-status ${meta.classeBadge}">
+                  ${escapeHTML(pedido.status)} <i class="fa-solid ${meta.icone}" aria-hidden="true"></i>
                 </span>
                 <button type="button" class="btn-excluir-pedido" onclick="excluirPedido('${idSeguro}')" title="Excluir pedido" aria-label="Excluir pedido">
                   <i class="fa-solid fa-trash" aria-hidden="true"></i>
@@ -721,8 +726,14 @@ export async function salvarPedido(event) {
   pedidosData.unshift(novoPedido);
   salvarPedidosUsuario();
 
+  if (usuarioAtual?.id) {
+    await carregarDadosPerfil(usuarioAtual.id, usuarioAtual.email);
+  }
+
   mostrarToast(
-    isReport ? "Notificação enviada com sucesso!" : "Solicitação agendada com sucesso!"
+    isReport
+      ? "Notificação enviada! +5 EcoPontos creditados."
+      : "Solicitação agendada! +3 EcoPontos creditados."
   );
 
   formAtual?.reset?.();
@@ -758,7 +769,7 @@ function aplicarFotoAvatar(url) {
 async function carregarDadosPerfil(userId, emailAuth) {
   const { data: perfil, error } = await supabase
     .from("perfis")
-    .select("nome, endereco, cep, cidade, uf, cidade_ibge, avatar_url")
+    .select("nome, endereco, cep, cidade, uf, cidade_ibge, avatar_url, pontos_eco")
     .eq("id", userId)
     .single();
 
@@ -800,6 +811,8 @@ async function carregarDadosPerfil(userId, emailAuth) {
   if (perfil.avatar_url) {
     aplicarFotoAvatar(perfil.avatar_url);
   }
+
+  atualizarMetricasPerfil();
 }
 
 export async function salvarDadosPerfil(event) {
@@ -902,7 +915,6 @@ let today = new Date();
 let referenceDate = new Date(today);
 const sampleEvents = {};
 let calendarInitialized = false;
-let calendarIntervalId = null;
 
 function formatDateKey(date) {
   const y = date.getFullYear();
@@ -979,189 +991,62 @@ function renderCalendar() {
   }
 }
 
-export function changeWeek(direction) {
-  referenceDate.setDate(referenceDate.getDate() + direction * 7);
+export function changeWeek(deltaDays) {
+  referenceDate.setDate(referenceDate.getDate() + deltaDays);
   renderCalendar();
 }
 
-export function goToToday() {
-  today = new Date();
-  referenceDate = new Date(today);
-  ensureTodaySampleEvent();
-  renderCalendar();
-  renderizarProximaColeta();
-}
-
-function initCalendar() {
-  if (calendarInitialized) return;
-  calendarInitialized = true;
-
+function iniciarCalendario() {
   ensureTodaySampleEvent();
   renderCalendar();
 
-  if (calendarIntervalId) clearInterval(calendarIntervalId);
-  calendarIntervalId = setInterval(() => {
-    const agora = new Date();
-    if (!isSameDate(agora, today)) {
-      today = agora;
-      referenceDate = new Date(today);
-      ensureTodaySampleEvent();
-      renderCalendar();
-      renderizarProximaColeta();
-    }
-  }, 60000);
-}
-
-// --- 6. INICIALIZAÇÃO ---
-
-window.goToScreen = goToScreen;
-window.switchTab = switchTab;
-window.ativarBotao = ativarBotao;
-window.atualizarItensReporte = atualizarItensReporte;
-window.renderizarPedidos = renderizarPedidos;
-window.excluirPedido = excluirPedido;
-window.filterRequests = filterRequests;
-window.salvarPedido = salvarPedido;
-window.salvarDadosPerfil = salvarDadosPerfil;
-window.handleUploadAvatar = handleUploadAvatar;
-window.changeWeek = changeWeek;
-window.goToToday = goToToday;
-window.sairDoSistema = sairDoSistema;
-
-document.addEventListener("DOMContentLoaded", async () => {
-  const perfil = await verificarAcesso("cidadao");
-  if (!perfil) return;
-
-  const {
-    data: { user }
-  } = await supabase.auth.getUser();
-  usuarioAtual = user || { id: perfil.id, email: perfil.email || "" };
-
-  initCalendar();
-  await carregarDadosPerfil(usuarioAtual.id, usuarioAtual.email);
-  await carregarPedidosUsuario();
-  renderizarPedidos("todos");
-
-  document
-    .querySelectorAll("#screen-agendar form, #screen-reportar form")
-    .forEach((form) => {
-      form.addEventListener("submit", async (event) => {
-        if (usuarioAtual?.id && (!perfilAtual || !perfilAtual.cidade_ibge)) {
-          const cepCampo = document.getElementById("cep")?.value.trim() || perfilAtual?.cep;
-          const dadosCep = await buscarDadosPorCep(cepCampo);
-          if (dadosCep) {
-            perfilAtual = {
-              ...(perfilAtual || {}),
-              cep: dadosCep.cep,
-              cidade: dadosCep.cidade,
-              uf: dadosCep.uf,
-              cidade_ibge: dadosCep.cidade_ibge
-            };
-          }
-        }
-        await salvarPedido(event);
-      });
-    });
-
-  document.getElementById("formPerfil")?.addEventListener("submit", salvarDadosPerfil);
-  document.getElementById("avatarInput")?.addEventListener("change", handleUploadAvatar);
-  document.getElementById("tipoResiduo")?.addEventListener("change", atualizarItensReporte);
-
-  document.querySelectorAll(".tiporesiduo button").forEach((btn) => {
-    btn.addEventListener("click", ativarBotao);
-  });
-
-  document.getElementById("cep")?.addEventListener("blur", async (e) => {
-    const dadosCep = await buscarDadosPorCep(e.target.value);
-    if (!dadosCep) return;
-    const endInput = document.getElementById("endereco");
-    if (endInput && !endInput.value.trim() && dadosCep.endereco) {
-      endInput.value = dadosCep.endereco;
-    }
-  });
-});
-
-async function buscarExtratoPontos(userId) {
-  if (!userId) return [];
-  const { data, error } = await supabase
-    .from("pontos_extrato")
-    .select("id, acao, delta, descricao, ponto_coleta_id, created_at")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: false })
-    .limit(20);
-
-  if (error) {
-    console.warn("Não foi possível carregar pontos_extrato:", error.message);
-    return [];
-  }
-  return data || [];
-}
-
-async function sincronizarPerfilEPontos(userId) {
-  if (!userId) return null;
-
-  const { data: perfil, error } = await supabase
-    .from("perfis")
-    .select("id, nome, role, cpf, telefone, endereco, cep, numero_casa, avatar_url, cidade, uf, cidade_ibge, pontos_eco")
-    .eq("id", userId)
-    .single();
-
-  if (error) {
-    console.warn("Erro ao atualizar perfil:", error.message);
-    return null;
-  }
-
-  perfilAtual = perfil;
-  const elPontos = document.getElementById("saldoPontosEco");
-  if (elPontos) {
-    elPontos.textContent = String(perfil.pontos_eco ?? 0);
-  }
-
-  return perfil;
-}
-
-function assinarRealtimeCidadao(userId, onAtualizarPedidos) {
-  if (!userId) return null;
-
-  return supabase
-    .channel(`cidadao-${userId}`)
-    .on(
-      "postgres_changes",
-      { event: "*", schema: "public", table: "pontos_coleta", filter: `user_id=eq.${userId}` },
-      async () => {
-        if (typeof onAtualizarPedidos === "function") {
-          await onAtualizarPedidos();
-        }
+  if (!calendarInitialized) {
+    calendarInitialized = true;
+    setInterval(() => {
+      const agora = new Date();
+      if (!isSameDate(agora, today)) {
+        today = agora;
+        referenceDate = new Date(agora);
+        sincronizarEventosCalendario();
       }
-    )
-    .on(
-      "postgres_changes",
-      { event: "UPDATE", schema: "public", table: "perfis", filter: `id=eq.${userId}` },
-      async (payload) => {
-        if (perfilAtual && payload.new) {
-          perfilAtual.pontos_eco = payload.new.pontos_eco ?? perfilAtual.pontos_eco;
-          const elPontos = document.getElementById("saldoPontosEco");
-          if (elPontos) {
-            elPontos.textContent = String(perfilAtual.pontos_eco ?? 0);
-          }
-        }
-      }
-    )
-    .subscribe();
+    }, 60000);
+  }
 }
 
-let canalCidadao = null;
+// --- 6. REALTIME (PONTOS_COLETA + PERFIS) E SINCRONIZAÇÃO ---
 
-async function iniciarRealtimeCidadao(userId, recarregarTudo) {
+async function sincronizarEstadoCidadao(exibirToast = false) {
+  if (!usuarioAtual?.id || sincronizacaoEmAndamento) return;
+  sincronizacaoEmAndamento = true;
+  try {
+    await carregarDadosPerfil(usuarioAtual.id, usuarioAtual.email);
+    await carregarPedidosUsuario();
+    renderizarPedidos(filtroAtual);
+    if (exibirToast) {
+      mostrarToast("Dados atualizados.");
+    }
+  } finally {
+    sincronizacaoEmAndamento = false;
+  }
+}
+
+async function assinarRealtimeCidadao(userId) {
   if (!userId) return;
 
-  if (canalCidadao) {
-    await supabase.removeChannel(canalCidadao);
-    canalCidadao = null;
+  if (canalRealtimeCidadao) {
+    try {
+      await Promise.race([
+        supabase.removeChannel(canalRealtimeCidadao),
+        new Promise((resolve) => setTimeout(resolve, 1000))
+      ]);
+    } catch {
+      // ignora erro de limpeza prévia
+    }
+    canalRealtimeCidadao = null;
   }
 
-  canalCidadao = supabase
-    .channel(`ecocoleta-cidadao-${userId}`)
+  canalRealtimeCidadao = supabase
+    .channel(`cidadao-sync-${userId}`)
     .on(
       "postgres_changes",
       {
@@ -1171,9 +1056,11 @@ async function iniciarRealtimeCidadao(userId, recarregarTudo) {
         filter: `user_id=eq.${userId}`
       },
       async (payload) => {
-        console.debug("[Realtime pontos_coleta]", payload.eventType, payload.new?.id, payload.new?.status);
-        if (typeof recarregarTudo === "function") {
-          await recarregarTudo(payload);
+        await carregarPedidosUsuario();
+        renderizarPedidos(filtroAtual);
+
+        if (payload.eventType === "UPDATE" && payload.new?.status) {
+          mostrarToast(`Status da coleta atualizado: ${payload.new.status}`);
         }
       }
     )
@@ -1186,21 +1073,28 @@ async function iniciarRealtimeCidadao(userId, recarregarTudo) {
         filter: `id=eq.${userId}`
       },
       async (payload) => {
-        if (typeof sincronizarPerfilEPontos === "function") {
-          await sincronizarPerfilEPontos(userId);
-        } else if (payload.new && typeof perfilAtual !== "undefined" && perfilAtual) {
+        if (perfilAtual && payload.new) {
           perfilAtual.pontos_eco = payload.new.pontos_eco ?? perfilAtual.pontos_eco;
+          atualizarMetricasPerfil();
         }
       }
     )
     .subscribe((status, err) => {
       if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-        console.warn("[Realtime cidadão] Falha na assinatura:", status, err);
+        console.warn("[Realtime cidadão] Falha:", status, err);
       }
     });
 }
 
-let logoutEmAndamento = false;
+async function garantirRealtimeAtivo() {
+  if (!usuarioAtual?.id) return;
+  const estado = canalRealtimeCidadao?.state;
+  if (!canalRealtimeCidadao || (estado !== "joined" && estado !== "joining")) {
+    await assinarRealtimeCidadao(usuarioAtual.id);
+  }
+}
+
+// --- 7. LOGOUT SEGURO E INICIALIZAÇÃO ---
 
 async function executarLogoutSeguro() {
   if (logoutEmAndamento) return;
@@ -1237,40 +1131,61 @@ async function executarLogoutSeguro() {
   }
 }
 
+window.goToScreen = goToScreen;
+window.switchTab = switchTab;
+window.ativarBotao = ativarBotao;
+window.atualizarItensReporte = atualizarItensReporte;
+window.filterRequests = filterRequests;
+window.excluirPedido = excluirPedido;
+window.salvarPedido = salvarPedido;
+window.salvarDadosPerfil = salvarDadosPerfil;
+window.handleUploadAvatar = handleUploadAvatar;
+window.changeWeek = changeWeek;
 window.sairApp = executarLogoutSeguro;
 
-document.addEventListener("click", async (event) => {
-  const alvo = event.target?.closest?.(
-    "#btnSair, #btnSairCidadao, #btnSairAdmin, [data-logout='true']"
-  );
-  if (!alvo) return;
-  event.preventDefault();
-  await executarLogoutSeguro();
-});
+if (!listenersGlobaisRegistrados) {
+  listenersGlobaisRegistrados = true;
 
-async function garantirRealtimeAtivo() {
-  if (!usuarioAtual?.id) return;
-  const estado = canalRealtimeCidadao?.state;
-  if (!canalRealtimeCidadao || (estado !== "joined" && estado !== "joining")) {
-    await assinarRealtimeCidadao(usuarioAtual.id);
-  }
+  document.addEventListener("click", async (event) => {
+    const alvo = event.target?.closest?.(
+      "#btnSair, #btnSairCidadao, #btnSairAdmin, [data-logout='true']"
+    );
+    if (!alvo) return;
+    event.preventDefault();
+    await executarLogoutSeguro();
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && usuarioAtual?.id) {
+      void sincronizarEstadoCidadao(false);
+      void garantirRealtimeAtivo();
+    }
+  });
+
+  window.addEventListener("pageshow", () => {
+    if (usuarioAtual?.id) {
+      void sincronizarEstadoCidadao(false);
+      void garantirRealtimeAtivo();
+    }
+  });
+
+  window.addEventListener("pagehide", () => {
+    if (canalRealtimeCidadao) {
+      void supabase.removeChannel(canalRealtimeCidadao);
+      canalRealtimeCidadao = null;
+    }
+  });
 }
 
-async function sincronizarAgora() {
-  if (!usuarioAtual?.id) return;
-  await carregarDadosPerfil(usuarioAtual.id, usuarioAtual.email);
-  await carregarPedidosUsuario();
-  renderizarPedidos(filtroAtual);
-  await garantirRealtimeAtivo();
-}
+document.addEventListener("DOMContentLoaded", async () => {
+  iniciarCalendario();
 
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") {
-    void sincronizarAgora();
-  }
+  const perfil = await verificarAcesso("cidadao");
+  if (!perfil) return;
+
+  const { data } = await supabase.auth.getUser();
+  usuarioAtual = data?.user || { id: perfil.id, email: perfil.email || "" };
+
+  await sincronizarEstadoCidadao(false);
+  await assinarRealtimeCidadao(usuarioAtual.id);
 });
-
-window.addEventListener("pageshow", () => {
-  void sincronizarAgora();
-});
-
