@@ -18,6 +18,9 @@
     --border-color: #223347;
     --header-h: 100px;
     --nav-h: 74px;
+    --header-h: clamp(86px, 12dvh, 108px);
+    --nav-h: clamp(66px, 9.5dvh, 80px);
+    --pad-x: clamp(8px, 3vw, 16px);
 }
 
 *,
@@ -1564,4 +1567,88 @@ body {
     .proxima-topo { gap: 8px; }
     .flor { width: 44px; height: 44px; }
     .item { width: 20px; height: 20px; }
+}
+
+/* Moldura adapta-se de telemóveis pequenos a ecrãs grandes sem estourar */
+.phone-frame {
+    width: 100%;
+    max-width: min(100vw, 540px);
+    height: 100dvh;
+}
+
+/* Cabeçalho e rodapé escalam sem perder legibilidade nem o toque */
+.header {
+    flex: 0 0 var(--header-h);
+    height: var(--header-h);
+}
+
+.avatar {
+    width: clamp(52px, 14vw, 70px);
+    height: clamp(52px, 14vw, 70px);
+}
+
+.user-location h2 {
+    font-size: clamp(13px, 3.8vw, 16px);
+}
+
+/* Centro com rolagem invisível e respiro seguro em qualquer aparelho */
+.app-content {
+    padding: 8px var(--pad-x) calc(var(--nav-h) + 14px + env(safe-area-inset-bottom, 0px));
+}
+
+.bottom-nav {
+    width: min(100vw, 540px);
+    padding: 6px var(--pad-x) calc(8px + env(safe-area-inset-bottom, 0px));
+    gap: clamp(4px, 1.5vw, 8px);
+}
+
+.nav-btn {
+    min-height: clamp(48px, 7.2dvh, 62px);
+}
+
+/* Grelhas internas que nunca vazam em 320px */
+.actions-grid,
+.tiporesiduo,
+.perfil-caixa {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: clamp(6px, 2vw, 12px);
+}
+
+#screen-request .tiporesiduo {
+    grid-template-rows: repeat(3, minmax(clamp(54px, 9dvh, 88px), 1fr));
+}
+
+/* Ecrãs muito curtos (paisagem ou aparelhos compactos) */
+@media (max-height: 640px) {
+    :root {
+        --header-h: 76px;
+        --nav-h: 58px;
+    }
+
+    .avatar {
+        width: 48px;
+        height: 48px;
+    }
+
+    #screen-perfil .avatar-perfil {
+        width: 60px;
+        height: 60px;
+    }
+}
+
+/* Ecrãs muito estreitos (ex.: 320px - 359px) */
+@media (max-width: 359px) {
+    .calendar-week {
+        gap: 2px;
+        padding: 6px 2px;
+    }
+
+    .day-number {
+        font-size: 14px;
+    }
+
+    .proxima-icone,
+    .flor {
+        display: none;
+    }
 }
