@@ -110,7 +110,7 @@
                     <button type="button" class="btn-agenda" data-target="screen-request"
                         onclick="goToScreen('screen-request')">
                         <div class="btn-content">
-                            <img src="img/calendario.png" alt="">
+                            <img src="img/calendario.webp" alt="">
                             <span>Agendar Coleta</span>
                         </div>
                     </button>
@@ -118,7 +118,7 @@
                     <button type="button" class="btn-pedido" data-target="screen-history"
                         onclick="goToScreen('screen-history')">
                         <div class="btn-content">
-                            <img src="img/pedidos.png" alt="">
+                            <img src="img/pedidos.webp" alt="">
                             <span>Meus Pedidos</span>
                         </div>
                     </button>
@@ -126,7 +126,7 @@
                     <button type="button" id="btnAbrir" class="btn-reportar" data-target="screen-reportar"
                         onclick="goToScreen('screen-reportar')">
                         <div class="btn-content">
-                            <img src="img/atendente.png" alt="">
+                            <img src="img/atendente.webp" alt="">
                             <span>Reportar Lixo</span>
                         </div>
                     </button>
@@ -159,7 +159,7 @@
                         <span id="title-tiporesiduo">
                             Tipo de resíduos <i class="fa-brands fa-envira" aria-hidden="true"></i>
                         </span>
-                        <div class="tiporesiduo" role="group" aria-labelledby="title-tiporesiduo">
+                        <div class="tiporesiduo" role="group" aria-labelledby="title-tiporesiduo" aria-required="true">
                             <button type="button" data-residuo="Papel" aria-pressed="false" onclick="ativarBotao(this)">
                                 <img src="img/papel.png" alt="">
                                 <span class="text-xs font-medium text-white">Papel</span>
@@ -207,12 +207,12 @@
 
                     <div class="input-group">
                         <label for="campo-data">Data Disponível:</label>
-                        <input type="date" id="campo-data" required>
+                        <input type="date" id="campo-data" name="dataColeta" required>
                     </div>
 
                     <div class="input-group">
                         <label for="observacao-coleta">Observações (opcional):</label>
-                        <textarea id="observacao-coleta" rows="3"
+                        <textarea id="observacao-coleta" name="observacao" rows="2"
                             placeholder="Ex: Deixarei o item na calçada em frente ao portão..."></textarea>
                     </div>
 
