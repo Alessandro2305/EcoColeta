@@ -642,6 +642,7 @@ body {
 }
 
 /* --- ÁREA DE CONTEÚDO (CENTRO COM SCROLL INVISÍVEL) --- */
+/* 1. Centro: sem conflito de padding e com rolagem invisível */
 .app-content {
     flex: 1 1 auto;
     min-height: 0;
@@ -651,34 +652,45 @@ body {
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
     -ms-overflow-style: none;
-    padding: 8px 12px calc(var(--nav-h) + 18px + env(safe-area-inset-bottom, 0px));
-    container-type: inline-size;
+    padding: 8px 12px 0;
+    scroll-padding-top: 8px;
 }
 
 .app-content::-webkit-scrollbar {
     display: none;
     width: 0;
-    height: 100vh;
+    height: 0;
 }
 
+/* 2. Cada ecrã controla o próprio fim da rolagem */
 .screen {
     display: none;
     width: 100%;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-}
-
-.screen::-webkit-scrollbar {
-    display: none;
-    width: 0;
-    height: 100vh;
 }
 
 .screen.active {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    min-height: 100%;
+}
+
+.screen.active::after {
+    content: "";
+    display: block;
+    width: 100%;
+    flex-shrink: 0;
+    height: calc(var(--nav-h) + 28px + env(safe-area-inset-bottom, 0px));
+}
+
+/* 3. Margem extra no último cartão de Pedidos e Atividade Recente */
+#atividadesRecentesList .schedule-item:last-child,
+#fullRequestsList .schedule-item:last-child {
+    margin-bottom: 8px;
+}
+
+/* 4. Botão Confirmar Agendamento com respiro acima da nav */
+#screen-request .btn-primary {
+    margin-bottom: 10px;
 }
 
 /* 2. Início: evita corte a meio no último cartão */
