@@ -1080,3 +1080,73 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
 });
+
+async function buscarExtratoPontos(userId) {
+  if (!userId) return [];
+  const { data, error } = await supabase
+    .from("pontos_extrato")
+    .select("id, acao, delta, descricao, ponto_coleta_id, created_at")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(20);
+
+  if (error) {
+    console.warn("Não foi possível carregar pontos_extrato:", error.message);
+    return [];
+  }
+  return data || [];
+}
+
+async function sincronizarPerfilEPontos(userId) {
+  if (!userId) return null;
+
+  const { data: perfil, error } = await supabase
+    .from("perfis")
+    .select("id, nome, role, cpf, telefone, endereco, cep, numero_casa, avatar_url, cidade, uf, cidade_ibge, pontos_eco")
+    .eq("id", userId)
+    .single();
+
+  if (error) {
+    console.warn("Erro ao atualizar perfil:", error.message);
+    return null;
+  }
+
+  perfilAtual = perfil;
+  const elPontos = document.getElementById("saldoPontosEco");
+  if (elPontos) {
+    elPontos.textContent = String(perfil.pontos_eco ?? 0);
+  }
+
+  return perfil;
+}
+
+function assinarRealtimeCidadao(userId, onAtualizarPedidos) {
+  if (!userId) return null;
+
+  return supabase
+    .channel(`cidadao-${userId}`)
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "pontos_coleta", filter: `user_id=eq.${userId}` },
+      async () => {
+        if (typeof onAtualizarPedidos === "function") {
+          await onAtualizarPedidos();
+        }
+      }
+    )
+    .on(
+      "postgres_changes",
+      { event: "UPDATE", schema: "public", table: "perfis", filter: `id=eq.${userId}` },
+      async (payload) => {
+        if (perfilAtual && payload.new) {
+          perfilAtual.pontos_eco = payload.new.pontos_eco ?? perfilAtual.pontos_eco;
+          const elPontos = document.getElementById("saldoPontosEco");
+          if (elPontos) {
+            elPontos.textContent = String(perfilAtual.pontos_eco ?? 0);
+          }
+        }
+      }
+    )
+    .subscribe();
+}
+
