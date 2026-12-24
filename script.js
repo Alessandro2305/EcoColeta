@@ -1248,3 +1248,29 @@ document.addEventListener("click", async (event) => {
   await executarLogoutSeguro();
 });
 
+async function garantirRealtimeAtivo() {
+  if (!usuarioAtual?.id) return;
+  const estado = canalRealtimeCidadao?.state;
+  if (!canalRealtimeCidadao || (estado !== "joined" && estado !== "joining")) {
+    await assinarRealtimeCidadao(usuarioAtual.id);
+  }
+}
+
+async function sincronizarAgora() {
+  if (!usuarioAtual?.id) return;
+  await carregarDadosPerfil(usuarioAtual.id, usuarioAtual.email);
+  await carregarPedidosUsuario();
+  renderizarPedidos(filtroAtual);
+  await garantirRealtimeAtivo();
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    void sincronizarAgora();
+  }
+});
+
+window.addEventListener("pageshow", () => {
+  void sincronizarAgora();
+});
+
