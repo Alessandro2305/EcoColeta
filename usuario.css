@@ -94,6 +94,14 @@ body {
     margin-bottom: 5px;
 }
 
+.app-header {
+    padding: 0 15px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+
 .avatar-box {
     display: flex;
     align-items: center;
@@ -281,18 +289,37 @@ body {
     100% { transform: translateX(220%); }
 }
 
-/* --- ÁREA DE CONTEÚDO (TELAS) --- */
-.app-header {
-    padding: 0 15px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px;
+/* --- ÁREA DE CONTEÚDO (CENTRO COM SCROLL INVISÍVEL) --- */
+.app-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    padding: 8px 12px calc(var(--nav-h) + 18px + env(safe-area-inset-bottom, 0px));
+    container-type: inline-size;
+}
+
+.app-content::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
 }
 
 .screen {
     display: none;
     width: 100%;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.screen::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
 }
 
 .screen.active {
@@ -355,6 +382,7 @@ body {
 #screen-perfil .usuario input {
     height: 38px;
 }
+
 /* ==================== CARD DATA ==================== */
 .calendar-header {
     width: 100%;
@@ -1226,7 +1254,7 @@ body {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 6px;
     padding: 8px 8px calc(10px + env(safe-area-inset-bottom, 0px));
-    overflow: visible;
+    overflow: hidden;
     background: rgba(11, 17, 24, 0.96);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
