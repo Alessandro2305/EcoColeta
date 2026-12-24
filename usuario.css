@@ -290,6 +290,26 @@ body {
     gap: 10px;
 }
 
+.app-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    overflow-y: auto; /* Só ativa se o conteúdo realmente exceder */
+    overflow-x: hidden;
+    padding: 8px 12px calc(var(--nav-h) + 10px);
+    display: flex;
+    flex-direction: column;
+}
+
+.app-content::-webkit-scrollbar {
+    width: 5px;
+}
+
+.app-content::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.18);
+    border-radius: 999px;
+}
+
 .screen {
     display: none;
     width: 100%;
@@ -300,62 +320,8 @@ body {
     flex-direction: column;
     gap: 8px;
     min-height: 100%;
-    padding: 10px;
 }
 
-/* 2. Início: evita corte a meio no último cartão */
-#screen-home .proxima-recolha {
-    margin: 4px 0;
-    padding: 10px;
-    gap: 8px;
-}
-
-#screen-home .btn-agenda,
-#screen-home .btn-pedido,
-#screen-home .btn-reportar {
-    margin-top: 4px;
-    min-height: 86px;
-    padding: 8px 6px;
-}
-
-#atividadesRecentesList .schedule-item {
-    padding: 8px 10px;
-}
-
-/* 3. Agendar: grelha e campos mais compactos */
-#screen-request .tiporesiduo {
-    grid-template-rows: repeat(3, minmax(54px, 72px));
-    gap: 8px;
-}
-
-#screen-request .input-group input[type="date"] {
-    height: 40px;
-}
-
-#screen-request .input-group textarea {
-    height: 60px;
-}
-
-/* 4. Perfil: aproxima os blocos para o botão Sair aparecer */
-#screen-perfil .perfil-box {
-    padding: 10px;
-    margin-bottom: 8px;
-}
-
-#screen-perfil .avatar-perfil {
-    width: 76px;
-    height: 76px;
-}
-
-#screen-perfil .info-usuario {
-    padding: 10px;
-    gap: 6px;
-    margin-bottom: 8px;
-}
-
-#screen-perfil .usuario input {
-    height: 38px;
-}
 /* ==================== CARD DATA ==================== */
 .calendar-header {
     width: 100%;
