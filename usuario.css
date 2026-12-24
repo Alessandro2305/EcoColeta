@@ -20,7 +20,9 @@
     --nav-h: 74px;
 }
 
-* {
+*,
+*::before,
+*::after {
     box-sizing: border-box;
     margin: 0;
     padding: 0;
@@ -36,24 +38,21 @@ input[type="number"]::-webkit-inner-spin-button {
 
 body {
     font-family: 'Inter', sans-serif;
-    background: url(img/reciclagem03.jpg) center / cover no-repeat;
+    background: url(img/reciclagem03.jpg) center / cover no-repeat fixed;
     font-size: 14px;
-    min-height: 100vh;
-    min-height: 100dvh;
+    height: 100dvh;
     width: 100%;
-    overflow-x: clip;
+    overflow: hidden; /* Trava a janela inteira; só o centro rola */
     display: flex;
-    flex-direction: column;
-    align-items: center;
     justify-content: center;
     color: var(--text-white);
 }
 
 /* --- MOLDURA DO TELEMÓVEL --- */
 .phone-frame {
+    position: relative;
     width: 100%;
     max-width: 480px;
-    height: 100vh;
     height: 100dvh;
     display: flex;
     flex-direction: column;
@@ -62,16 +61,14 @@ body {
 
 /* --- CABEÇALHO --- */
 .header {
+    position: relative; /* Sai do fixed global para respeitar o max-width do app */
+    flex: 0 0 var(--header-h);
+    height: var(--header-h);
+    width: 100%;
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
-    height: var(--header-h);
     padding: 10px 0 0;
-    flex-shrink: 0;
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
     z-index: 40;
     background: url(img/fundo03.jpg);
     overflow: hidden;
@@ -86,14 +83,6 @@ body {
     font-size: 12px;
     text-align: center;
     margin-bottom: 5px;
-}
-
-.app-header {
-    padding: 0 15px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px;
 }
 
 .avatar-box {
@@ -283,25 +272,33 @@ body {
 }
 
 /* --- ÁREA DE CONTEÚDO (TELAS) --- */
+
+.app-header {
+    padding: 0 15px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+
 .app-content {
     flex: 1 1 auto;
-    min-height: 0;
+    min-height: 0; /* Essencial para overflow-y funcionar dentro de flex column */
+    width: 100%;
     overflow-y: auto;
     overflow-x: hidden;
     -webkit-overflow-scrolling: touch;
-    padding-top: var(--header-h);
-    padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px));
+    container-type: inline-size; /* Permite adaptar o centro ao tamanho real dele */
 }
 
 .app-content:has(#screen-request.active) {
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
+    overflow-y: auto; /* Evita corte em telas baixas; use hidden só se caber */
+    display: block;
 }
 
 .screen {
     display: none;
-    padding: 10px 12px 20px;
+    width: 100%;
 }
 
 .screen.active {
@@ -1260,23 +1257,18 @@ body {
 
 /* --- NAVEGAÇÃO INFERIOR --- */
 .bottom-nav {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 999;
+    position: relative;
+    flex: 0 0 auto;
     width: 100%;
-    max-width: 100vw;
+    z-index: 40;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 6px;
     padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
-    background: rgba(11, 17, 24, 0.92);
+    background: rgba(11, 17, 24, 0.96);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     border-top: 1px solid rgba(255, 255, 255, 0.08);
-    isolation: isolate;
-    transform: translateZ(0);
 }
 
 .nav-btn {
@@ -1609,5 +1601,43 @@ body {
 
 .btn-sair-usuario button:hover {
     background: rgba(245, 11, 11, 0.28);
+    color: var(--text-white);
+}
+
+@container (max-width: 380px) {
+    .actions-grid,
+    .tiporesiduo,
+    .perfil-caixa {
+        gap: 6px;
+    }
+
+    #screen-request .tiporesiduo {
+        grid-template-rows: repeat(3, minmax(64px, 78px));
+    }
+
+    .proxima-topo {
+        gap: 8px;
+    }
+
+    .flor {
+        width: 44px;
+        height: 44px;
+    }
+
+    .item {
+        width: 20px;
+        height: 20px;
+    }
+}
+
+/* Garante que o final do seu arquivo feche a regra .usuario input */
+.usuario input {
+    width: 100%;
+    background: var(--bg-dark);
+    height: 45px;
+    padding: 0 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    outline: none;
     color: var(--text-white);
 }
