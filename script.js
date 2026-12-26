@@ -82,6 +82,25 @@ function formatarDataBR(dataISO) {
   return "Hoje";
 }
 
+function formatarDiaColeta(dataObj, fallbackTexto) {
+  if (!dataObj) return fallbackTexto ? `Será pego em: ${fallbackTexto}` : "A confirmar";
+  const hojeZero = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const alvoZero = new Date(dataObj.getFullYear(), dataObj.getMonth(), dataObj.getDate());
+  const diffDias = Math.round((alvoZero - hojeZero) / 86400000);
+  const diaMes = `${String(dataObj.getDate()).padStart(2, "0")}/${String(dataObj.getMonth() + 1).padStart(2, "0")}`;
+  if (diffDias === 0) return `Hoje (${diaMes}) • Será pego hoje`;
+  if (diffDias === 1) return `Amanhã (${diaMes}) • Será pego amanhã`;
+  if (diffDias > 1) return `Será pego em ${dayNames[dataObj.getDay()]}, ${diaMes}`;
+  return `Solicitado em: ${diaMes}`;
+}
+
+function formatarMetaProximaColeta(dataObj, fallbackTexto) {
+  const turno = new Date().getHours() < 12 ? "Manhã" : "Tarde";
+  if (!dataObj) return fallbackTexto ? `${fallbackTexto} • ${turno}` : `A confirmar • ${turno}`;
+  const diaMes = `${String(dataObj.getDate()).padStart(2, "0")}/${String(dataObj.getMonth() + 1).padStart(2, "0")}`;
+  return `${diasSemanaExtenso[dataObj.getDay()]}, ${diaMes} • ${turno}`;
+}
+
 export async function buscarDadosPorCep(cepBruto) {
   const cep = String(cepBruto || "").replace(/\D/g, "");
   if (cep.length !== 8) return null;
@@ -311,19 +330,23 @@ function renderizarProximaColeta() {
   if (secao) secao.style.display = "";
   const { pedido, dataObj } = ativos.find((i) => i.dataObj && i.dataObj >= hojeZero) || ativos[0];
   const meta = getStatusMeta(pedido);
-  const turno = new Date().getHours() < 12 ? "Manhã" : "Tarde";
   const tituloEl = document.getElementById("proximaColetaTitulo");
   const metaEl = document.getElementById("proximaColetaMeta");
   const chipEl = secao?.querySelector(".proxima-chip");
   const hojeEl = secao?.querySelector(".today");
   const iconeImgEl = secao?.querySelector(".proxima-icone");
   if (tituloEl) tituloEl.textContent = pedido.tipo || "Coleta";
-  if (metaEl) metaEl.textContent = dataObj ? `${diasSemanaExtenso[dataObj.getDay()]}, ${String(dataObj.getDate()).padStart(2, "0")}/${String(dataObj.getMonth() + 1).padStart(2, "0")} • ${turno}` : `${pedido.data} • ${turno}`;
+  if (metaEl) metaEl.textContent = formatarMetaProximaColeta(dataObj, pedido.data);
   if (chipEl) chipEl.textContent = `#${(pedido.tipo || "Reciclagem").split("/")[0].trim().replace(/\s+/g, "")}`;
-  if (hojeEl && dataObj) {
-    const diff = Math.round((new Date(dataObj.getFullYear(), dataObj.getMonth(), dataObj.getDate()) - hojeZero) / 86400000);
-    hojeEl.classList.toggle("is-tomorrow", diff === 1);
-    hojeEl.textContent = diff === 0 ? "Hoje na sua rua" : diff === 1 ? "Amanhã na sua rua" : `Solicitado em: ${pedido.data}`;
+  if (hojeEl) {
+    if (dataObj) {
+      const diff = Math.round((new Date(dataObj.getFullYear(), dataObj.getMonth(), dataObj.getDate()) - hojeZero) / 86400000);
+      hojeEl.classList.toggle("is-tomorrow", diff === 1);
+      hojeEl.textContent = diff === 0 ? "Hoje na sua rua" : diff === 1 ? "Amanhã na sua rua" : formatarDiaColeta(dataObj, pedido.data);
+    } else {
+      hojeEl.classList.remove("is-tomorrow");
+      hojeEl.textContent = formatarDiaColeta(null, pedido.data);
+    }
   }
   if (iconeImgEl) {
     const res = obterIconePorTipo(pedido.tipo, pedido.icone);
@@ -421,6 +444,10 @@ export async function salvarPedido(event) {
   if (usuarioAtual?.id) await carregarDadosPerfil(usuarioAtual.id, usuarioAtual.email);
   mostrarToast(isReport ? "Notificação enviada! +5 EcoPontos." : "Solicitação agendada! +3 EcoPontos.");
   form?.reset?.();
+  const grupoOutro = document.getElementById("grupoOutroItem");
+  const inputOutro = document.getElementById("outroItemReporte");
+  if (grupoOutro) grupoOutro.hidden = true;
+  if (inputOutro) inputOutro.value = "";
   document.querySelectorAll(".tiporesiduo button").forEach((b) => { b.classList.remove("selected"); b.setAttribute("aria-pressed", "false"); });
   tipoResiduoSelecionado = iconeResiduoSelecionado = null;
   renderizarPedidos("todos");
