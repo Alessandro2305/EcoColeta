@@ -5,6 +5,63 @@ let usuarioAtual = null;
 let perfilAtual = null;
 let toastTimeoutId = null;
 
+// --- CONSTANTES DE DATA / CALENDÁRIO (DECLARADAS ANTES DO USO) ---
+
+const monthNames = [
+  "Janeiro",
+  "Fevereiro",
+  "Março",
+  "Abril",
+  "Maio",
+  "Junho",
+  "Julho",
+  "Agosto",
+  "Setembro",
+  "Outubro",
+  "Novembro",
+  "Dezembro"
+];
+const dayNames = ["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"];
+const diasSemanaExtenso = [
+  "Domingo",
+  "Segunda-feira",
+  "Terça-feira",
+  "Quarta-feira",
+  "Quinta-feira",
+  "Sexta-feira",
+  "Sábado"
+];
+
+let today = new Date();
+let referenceDate = new Date(today);
+const sampleEvents = {};
+let calendarInitialized = false;
+let calendarIntervalId = null;
+
+function formatDateKey(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function isSameDate(d1, d2) {
+  return (
+    d1.getFullYear() === d2.getFullYear() &&
+    d1.getMonth() === d2.getMonth() &&
+    d1.getDate() === d2.getDate()
+  );
+}
+
+function ensureTodaySampleEvent() {
+  const key = formatDateKey(today);
+  if (!sampleEvents[key]) {
+    sampleEvents[key] = ["yellow", "green"];
+  }
+}
+
+// --- VIACEP ---
+
 export async function buscarDadosPorCep(cepBruto) {
   const cep = String(cepBruto || "").replace(/\D/g, "");
   if (cep.length !== 8) return null;
@@ -119,8 +176,9 @@ const mapaIconesResiduo = {
   "moveis / eletrodomesticos": "fa-couch",
   "entulho": "fa-trowel-bricks",
   "entulho de obra (sacos)": "fa-trowel-bricks",
-  "eletrônicos": "fa-bolt",
-  "eletronicos": "fa-bolt",
+  "eletrônicos": "img/eletronico.png",
+  "eletronicos": "img/eletronico.png",
+  "eletrónico": "img/eletronico.png",
   "lixo eletrônico": "fa-bolt",
   "lixo eletronico": "fa-bolt",
   "poda de árvore": "fa-tree",
@@ -131,8 +189,6 @@ const mapaIconesResiduo = {
   "plastico": "img/plastico.png",
   "vidro": "img/vidro.png",
   "metal": "img/metal.png",
-  "eletrónico": "img/eletronico.png",
-  "eletrônico": "img/eletronico.png",
   "madeira": "img/madeira.png",
   "radioativos": "img/radioativo.png",
   "orgânico": "img/organico.png",
@@ -252,6 +308,10 @@ function formatarDataBR(dataISO) {
   return "Hoje";
 }
 
+function normalizarStatus(pedido) {
+  return (pedido?.status || "Pendente").toLowerCase().trim();
+}
+
 function mapearRegistroBancoParaPedido(row) {
   const dataISO = row.preferred_date || formatDateKey(today);
   const tipo = row.tipo_residuo || "Resíduo";
@@ -301,12 +361,12 @@ function salvarPedidosUsuario() {
 }
 
 function isPedidoConcluido(pedido) {
-  const st = (pedido?.status || "").toLowerCase().trim();
+  const st = normalizarStatus(pedido);
   return st === "concluído" || st === "concluido";
 }
 
 function getStatusMeta(pedido) {
-  const st = (pedido?.status || "Pendente").toLowerCase().trim();
+  const st = normalizarStatus(pedido);
   if (st === "concluído" || st === "concluido") {
     return { classeBadge: "status-confirmed", icone: "fa-check", corCalendario: "blue" };
   }
@@ -353,16 +413,6 @@ function formatarDiaColeta(dataObj, fallbackTexto) {
   if (diffDias > 1) return `Será pego em ${diaSemana}, ${diaMes}`;
   return `Solicitado em: ${diaMes}`;
 }
-
-const diasSemanaExtenso = [
-  "Domingo",
-  "Segunda-feira",
-  "Terça-feira",
-  "Quarta-feira",
-  "Quinta-feira",
-  "Sexta-feira",
-  "Sábado"
-];
 
 function formatarMetaProximaColeta(dataObj, fallbackTexto) {
   const turno = new Date().getHours() < 12 ? "Manhã" : "Tarde";
@@ -426,7 +476,7 @@ function renderizarAtividadesRecentes() {
   recentContainer.innerHTML = recentes
     .map((pedido) => {
       const meta = getStatusMeta(pedido);
-      const isPendente = pedido.status.toLowerCase() === "pendente";
+      const isPendente = normalizarStatus(pedido) === "pendente";
       const iconeHTML = renderizarIconePedido(pedido.icone, pedido.tipo, isPendente);
 
       return `
@@ -558,16 +608,15 @@ export function renderizarPedidos(filtro = filtroAtual) {
     const pedidosFiltrados =
       filtro === "todos"
         ? pedidosData
-        : pedidosData.filter((p) => p.status.toLowerCase() === filtro.toLowerCase());
+        : pedidosData.filter((p) => normalizarStatus(p) === filtro.toLowerCase().trim());
 
     if (pedidosFiltrados.length === 0) {
       listaContainer.innerHTML = `<p style="text-align: center; color: var(--text-gray); font-size: 12px; padding: 20px;">Nenhum pedido encontrado.</p>`;
     } else {
       listaContainer.innerHTML = pedidosFiltrados
         .map((pedido) => {
-          const isPendente = pedido.status.toLowerCase() === "pendente";
-          const badgeStatusClass = isPendente ? "status-pending" : "status-confirmed";
-          const badgeIcon = isPendente ? "fa-clock" : "fa-check";
+          const isPendente = normalizarStatus(pedido) === "pendente";
+          const meta = getStatusMeta(pedido);
           const iconeHTML = renderizarIconePedido(pedido.icone, pedido.tipo, isPendente);
           const idSeguro = escapeHTML(String(pedido.id));
 
@@ -581,8 +630,8 @@ export function renderizarPedidos(filtro = filtroAtual) {
                 </div>
               </div>
               <div class="schedule-actions">
-                <span class="badge-status ${badgeStatusClass}">
-                  ${escapeHTML(pedido.status)} <i class="fa-solid ${badgeIcon}" aria-hidden="true"></i>
+                <span class="badge-status ${meta.classeBadge}">
+                  ${escapeHTML(pedido.status)} <i class="fa-solid ${meta.icone}" aria-hidden="true"></i>
                 </span>
                 <button type="button" class="btn-excluir-pedido" onclick="excluirPedido('${idSeguro}')" title="Excluir pedido" aria-label="Excluir pedido">
                   <i class="fa-solid fa-trash" aria-hidden="true"></i>
@@ -742,9 +791,19 @@ export async function salvarPedido(event) {
 
 // --- 4. PERFIL DO USUÁRIO (SUPABASE) ---
 
+function isUrlAvatarSegura(url = "") {
+  const valor = String(url).trim();
+  return (
+    valor.startsWith("blob:") ||
+    valor.startsWith("https://") ||
+    valor.startsWith("http://") ||
+    /^img\/[a-zA-Z0-9._/-]+$/.test(valor)
+  );
+}
+
 function aplicarFotoAvatar(url) {
-  if (!url) return;
-  const safeUrl = String(url).replace(/'/g, "%27");
+  if (!url || !isUrlAvatarSegura(url)) return;
+  const safeUrl = encodeURI(String(url).trim()).replace(/'/g, "%27");
 
   [document.querySelector(".avatar"), document.querySelector(".avatar-perfil")].forEach((el) => {
     if (el) {
@@ -758,12 +817,24 @@ function aplicarFotoAvatar(url) {
 async function carregarDadosPerfil(userId, emailAuth) {
   const { data: perfil, error } = await supabase
     .from("perfis")
-    .select("nome, endereco, cep, cidade, uf, cidade_ibge, avatar_url")
+    .select("nome, endereco, cep, cidade, uf, cidade_ibge, setor, avatar_url")
     .eq("id", userId)
     .single();
 
-  if (error || !perfil) return;
+  if (error || !perfil) {
+    console.warn("Erro ao carregar perfil:", error?.message);
+    return;
+  }
+
+  if (!perfil.setor && perfil.endereco && typeof globalThis.resolverSetorPorRua === "function") {
+    perfil.setor = await globalThis.resolverSetorPorRua(perfil.endereco, perfil.cidade_ibge);
+  }
+
   perfilAtual = perfil;
+
+  if (typeof globalThis.aplicarRegraDiasNosBotoes === "function") {
+    globalThis.aplicarRegraDiasNosBotoes(perfilAtual?.setor || null);
+  }
 
   const inputNome = document.getElementById("nome");
   const inputEmail = document.getElementById("email");
@@ -869,62 +940,17 @@ export async function handleUploadAvatar(event) {
     .update({ avatar_url: novaUrl })
     .eq("id", usuarioAtual.id);
 
-  URL.revokeObjectURL(previewUrl);
-
   if (dbError) {
     mostrarToast("Foto enviada, mas erro ao salvar no perfil.", "aviso");
     return;
   }
 
   aplicarFotoAvatar(novaUrl);
+  URL.revokeObjectURL(previewUrl);
   mostrarToast("Foto de perfil atualizada com sucesso!");
 }
 
 // --- 5. CALENDÁRIO SEMANAL ---
-
-const monthNames = [
-  "Janeiro",
-  "Fevereiro",
-  "Março",
-  "Abril",
-  "Maio",
-  "Junho",
-  "Julho",
-  "Agosto",
-  "Setembro",
-  "Outubro",
-  "Novembro",
-  "Dezembro"
-];
-const dayNames = ["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"];
-
-let today = new Date();
-let referenceDate = new Date(today);
-const sampleEvents = {};
-let calendarInitialized = false;
-let calendarIntervalId = null;
-
-function formatDateKey(date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-function isSameDate(d1, d2) {
-  return (
-    d1.getFullYear() === d2.getFullYear() &&
-    d1.getMonth() === d2.getMonth() &&
-    d1.getDate() === d2.getDate()
-  );
-}
-
-function ensureTodaySampleEvent() {
-  const key = formatDateKey(today);
-  if (!sampleEvents[key]) {
-    sampleEvents[key] = ["yellow", "green"];
-  }
-}
 
 function renderCalendar() {
   const monthYearEl = document.getElementById("month-year");
@@ -979,41 +1005,54 @@ function renderCalendar() {
   }
 }
 
-export function changeWeek(deltaDays) {
-  referenceDate.setDate(referenceDate.getDate() + deltaDays);
+export function mudarSemana(deltaDias) {
+  referenceDate = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate() + deltaDias
+  );
   renderCalendar();
 }
 
-function iniciarCalendario() {
+// --- 6. INICIALIZAÇÃO ---
+
+export async function iniciarApp() {
+  const acesso = await verificarAcesso();
+  if (!acesso?.autorizado) return;
+
+  usuarioAtual = acesso.usuario;
   ensureTodaySampleEvent();
-  renderCalendar();
+  await carregarDadosPerfil(usuarioAtual.id, usuarioAtual.email);
+  await carregarPedidosUsuario();
+  renderizarPedidos("todos");
+
   if (!calendarInitialized) {
     calendarInitialized = true;
-    setInterval(() => {
+    renderCalendar();
+    calendarIntervalId = setInterval(() => {
       const agora = new Date();
       if (!isSameDate(agora, today)) {
         today = agora;
-        referenceDate = new Date(agora);
+        referenceDate = new Date(today);
         sincronizarEventosCalendario();
       }
-    }, 60000);
+    }, 60_000);
   }
 }
-// --- 6. INICIALIZAÇÃO ---
 
 window.goToScreen = goToScreen;
 window.switchTab = switchTab;
 window.ativarBotao = ativarBotao;
 window.atualizarItensReporte = atualizarItensReporte;
-window.renderizarPedidos = renderizarPedidos;
-window.excluirPedido = excluirPedido;
 window.filterRequests = filterRequests;
+window.excluirPedido = excluirPedido;
 window.salvarPedido = salvarPedido;
 window.salvarDadosPerfil = salvarDadosPerfil;
 window.handleUploadAvatar = handleUploadAvatar;
-window.changeWeek = changeWeek;
-window.goToToday = goToToday;
+window.mudarSemana = mudarSemana;
 window.sairDoSistema = sairDoSistema;
+
+document.addEventListener("DOMContentLoaded", iniciarApp);
 
 document.addEventListener("DOMContentLoaded", async () => {
   const perfil = await verificarAcesso("cidadao");
@@ -1057,6 +1096,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   document.querySelectorAll(".tiporesiduo button").forEach((btn) => {
     btn.addEventListener("click", ativarBotao);
   });
+  if (clickedBtn.disabled || clickedBtn.classList.contains("btn-bloqueado")) {
+  if (clickedBtn.title) mostrarToast(clickedBtn.title, "aviso");
+  return;
+}
 
   document.getElementById("cep")?.addEventListener("blur", async (e) => {
     const dadosCep = await buscarDadosPorCep(e.target.value);
@@ -1259,5 +1302,267 @@ document.addEventListener("visibilitychange", () => {
 
 window.addEventListener("pageshow", () => {
   void sincronizarAgora();
+});
+
+// 0=Dom, 1=Seg, 2=Ter, 3=Qua, 4=Qui, 5=Sex, 6=Sáb
+const DIAS_COLETA_SETOR = {
+  A: [1, 3, 5], // Segunda, Quarta, Sexta
+  B: [2, 4, 6]  // Terça, Quinta, Sábado
+};
+const DIAS_JARDIM_MADEIRA = [5]; // Apenas Sexta-feira
+
+function normalizarSetorTexto(txt = "") {
+  return String(txt)
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+}
+
+export function podeSolicitarHoje(tipoResiduo, setor, dataBase = new Date()) {
+  const amanha = new Date(dataBase);
+  amanha.setDate(amanha.getDate() + 1);
+  const diaAmanha = amanha.getDay();
+  const tipo = normalizarSetorTexto(tipoResiduo);
+
+  // Jardim e Madeira (toda a cidade): coleta sexta -> libera quinta
+  if (tipo.includes("jardim") || tipo.includes("madeira") || tipo.includes("poda")) {
+    const liberado = DIAS_JARDIM_MADEIRA.includes(diaAmanha);
+    return {
+      liberado,
+      motivo: liberado
+        ? "Coleta de Jardim/Madeira amanhã (sexta-feira)."
+        : "Jardim e Madeira: liberado apenas na quinta-feira (coleta na sexta)."
+    };
+  }
+
+  const diasDoSetor = DIAS_COLETA_SETOR[setor];
+  if (!diasDoSetor) {
+    return { liberado: true, motivo: "Setor não definido para esta rua." };
+  }
+
+  const liberado = diasDoSetor.includes(diaAmanha);
+  return {
+    liberado,
+    motivo: liberado
+      ? `Coleta do Setor ${setor} amanhã.`
+      : setor === "A"
+        ? "Setor A: solicite domingo, terça ou quinta (coleta seg/qua/sex)."
+        : "Setor B: solicite segunda, quarta ou sexta (coleta ter/qui/sáb)."
+  };
+}
+
+export function aplicarRegraDiasNosBotoes(setorUsuario = perfilAtual?.setor || null) {
+  document.querySelectorAll(".tiporesiduo button").forEach((btn) => {
+    const dados = extrairDadosBotao(btn);
+    const { liberado, motivo } = podeSolicitarHoje(dados?.nome, setorUsuario);
+    btn.disabled = !liberado;
+    btn.classList.toggle("btn-bloqueado", !liberado);
+    btn.title = motivo;
+  });
+}
+
+async function resolverSetorPorRua(endereco, cidadeIbge) {
+  const ruaLimpa = String(endereco || "").split(",")[0].trim();
+  const ibge = cidadeIbge || "4105607";
+  if (!ruaLimpa) return null;
+
+  const { data, error } = await supabase
+    .from("ruas_setores")
+    .select("setor")
+    .eq("cidade_ibge", ibge)
+    .ilike("nome_rua", `%${ruaLimpa}%`)
+    .limit(1)
+    .maybeSingle();
+
+  return error ? null : data?.setor || null;
+}
+
+import {
+  renderizarCentralPontos,
+  resgatarRecompensaEco
+} from "./pontos.js";
+
+async function atualizarTelaPontos() {
+  await renderizarCentralPontos({
+    userId: usuarioAtual?.id,a
+    saldoAtual: perfilAtual?.pontos_eco ?? 0,
+    onResgatar: async (recompensaId) => {
+      await resgatarRecompensaEco(recompensaId, {
+        usuarioAtual,
+        onToast: mostrarToast,
+        onSucesso: async (resgate) => {
+          if (perfilAtual && typeof resgate?.saldo_restante === "number") {
+            perfilAtual.pontos_eco = resgate.saldo_restante;
+          } else if (usuarioAtual?.id) {
+            await carregarDadosPerfil(usuarioAtual.id, usuarioAtual.email);
+          }
+          atualizarMetricasPerfil();
+          await atualizarTelaPontos();
+        }
+      });
+    }
+  });
+}
+
+Object.assign(window, {
+  atualizarTelaPontos,
+  resgatarRecompensaEco: (id) =>
+    resgatarRecompensaEco(id, {
+      usuarioAtual,
+      onToast: mostrarToast,
+      onSucesso: async () => {
+        if (usuarioAtual?.id) {
+          await carregarDadosPerfil(usuarioAtual.id, usuarioAtual.email);
+        }
+        atualizarMetricasPerfil();
+        await atualizarTelaPontos();
+      }
+    })
+});
+
+Object.assign(window, {
+  sairDoSistema: executarLogoutSeguro,
+  sairApp: executarLogoutSeguro,
+  aplicarRegraDiasNosBotoes,
+  resgatarRecompensaEco,
+  renderizarCentralPontos
+});
+
+
+const DIAS_COLETA_SETOR = { A: [1, 3, 5], B: [2, 4, 6] };
+const DIAS_JARDIM_MADEIRA = [5];
+
+function normalizarTexto(txt = "") {
+  return String(txt).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+}
+
+export function podeSolicitarHoje(tipoResiduo, setor, dataBase = new Date()) {
+  const amanha = new Date(dataBase);
+  amanha.setDate(amanha.getDate() + 1);
+  const diaAmanha = amanha.getDay();
+  const tipo = normalizarTexto(tipoResiduo);
+
+  if (tipo.includes("jardim") || tipo.includes("madeira") || tipo.includes("poda")) {
+    const liberado = DIAS_JARDIM_MADEIRA.includes(diaAmanha);
+    return {
+      liberado,
+      motivo: liberado
+        ? "Coleta de Jardim/Madeira amanhã (sexta-feira)."
+        : "Jardim e Madeira: liberado apenas na quinta-feira (coleta na sexta)."
+    };
+  }
+
+  const diasDoSetor = DIAS_COLETA_SETOR[setor];
+  if (!diasDoSetor) return { liberado: true, motivo: "Setor não definido para esta rua." };
+
+  const liberado = diasDoSetor.includes(diaAmanha);
+  return {
+    liberado,
+    motivo: liberado
+      ? `Coleta do Setor ${setor} amanhã.`
+      : setor === "A"
+        ? "Setor A: solicite domingo, terça ou quinta (coleta seg/qua/sex)."
+        : "Setor B: solicite segunda, quarta ou sexta (coleta ter/qui/sáb)."
+  };
+}
+
+export function aplicarRegraDiasNosBotoes(setorUsuario = perfilAtual?.setor || null) {
+  document.querySelectorAll(".tiporesiduo button").forEach((btn) => {
+    const dados = extrairDadosBotao(btn);
+    const { liberado, motivo } = podeSolicitarHoje(dados?.nome, setorUsuario);
+    btn.disabled = !liberado;
+    btn.classList.toggle("btn-bloqueado", !liberado);
+    btn.title = motivo;
+  });
+}
+
+async function resolverSetorPorRua(endereco, cidadeIbge) {
+  const ruaLimpa = String(endereco || "").split(",")[0].trim();
+  const ibge = cidadeIbge || "4105607";
+  if (!ruaLimpa) return null;
+  const { data, error } = await supabase
+    .from("ruas_setores")
+    .select("setor")
+    .eq("cidade_ibge", ibge)
+    .ilike("nome_rua", `%${ruaLimpa}%`)
+    .limit(1)
+    .maybeSingle();
+  return error ? null : data?.setor || null;
+}
+
+Object.assign(window, {const DIAS_COLETA_SETOR = { A: [1, 3, 5], B: [2, 4, 6] };
+const DIAS_JARDIM_MADEIRA = [5];
+
+function normalizarSetorTexto(txt = "") {
+  return String(txt).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+}
+
+export function podeSolicitarHoje(tipoResiduo, setor, dataBase = new Date()) {
+  const amanha = new Date(dataBase);
+  amanha.setDate(amanha.getDate() + 1);
+  const diaAmanha = amanha.getDay();
+  const tipo = normalizarSetorTexto(tipoResiduo);
+
+  if (tipo.includes("jardim") || tipo.includes("madeira") || tipo.includes("poda")) {
+    const liberado = DIAS_JARDIM_MADEIRA.includes(diaAmanha);
+    return {
+      liberado,
+      motivo: liberado
+        ? "Coleta de Jardim/Madeira amanhã (sexta-feira)."
+        : "Jardim e Madeira: liberado apenas na quinta-feira (coleta na sexta)."
+    };
+  }
+
+  const diasDoSetor = DIAS_COLETA_SETOR[setor];
+  if (!diasDoSetor) return { liberado: true, motivo: "Setor não definido para esta rua." };
+
+  const liberado = diasDoSetor.includes(diaAmanha);
+  return {
+    liberado,
+    motivo: liberado
+      ? `Coleta do Setor ${setor} amanhã.`
+      : setor === "A"
+        ? "Setor A: solicite domingo, terça ou quinta (coleta seg/qua/sex)."
+        : "Setor B: solicite segunda, quarta ou sexta (coleta ter/qui/sáb)."
+  };
+}
+
+export function aplicarRegraDiasNosBotoes(setorUsuario = perfilAtual?.setor || null) {
+  document.querySelectorAll(".tiporesiduo button").forEach((btn) => {
+    const dados = extrairDadosBotao(btn);
+    const { liberado, motivo } = podeSolicitarHoje(dados?.nome, setorUsuario);
+    btn.disabled = !liberado;
+    btn.classList.toggle("btn-bloqueado", !liberado);
+    btn.title = motivo;
+  });
+}
+
+async function resolverSetorPorRua(endereco, cidadeIbge) {
+  const ruaLimpa = String(endereco || "").split(",")[0].trim();
+  const ibge = cidadeIbge || "4105607";
+  if (!ruaLimpa) return null;
+
+  const { data, error } = await supabase
+    .from("ruas_setores")
+    .select("setor")
+    .eq("cidade_ibge", ibge)
+    .ilike("nome_rua", `%${ruaLimpa}%`)
+    .limit(1)
+    .maybeSingle();
+
+  return error ? null : data?.setor || null;
+}
+
+Object.assign(window, {
+  sairDoSistema: typeof sairDoSistema === "function" ? sairDoSistema : undefined,
+  aplicarRegraDiasNosBotoes,
+  podeSolicitarHoje
+});
+
+
+  sairDoSistema: typeof sairDoSistema === "function" ? sairDoSistema : undefined,
+  aplicarRegraDiasNosBotoes,
+  podeSolicitarHoje
 });
 
