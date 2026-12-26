@@ -12,6 +12,7 @@ let canalRealtimeCidadao = null;
 let sincronizacaoEmAndamento = false;
 let logoutEmAndamento = false;
 let calendarInitialized = false;
+let calendarIntervalId = null;
 
 const DIAS_COLETA_SETOR = { A: [1, 3, 5], B: [2, 4, 6] };
 const DIAS_JARDIM_MADEIRA = [5];
@@ -48,36 +49,46 @@ const monthNames = [
 ];
 const dayNames = ["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"];
 const diasSemanaExtenso = [
-  "Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"
+  "Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira",
+  "Quinta-feira", "Sexta-feira", "Sábado"
 ];
 
 let today = new Date();
 let referenceDate = new Date(today);
 const sampleEvents = {};
 
-const escapeHTML = (v = "") => String(v)
+const escapeHTML = (valor = "") => String(valor)
   .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
   .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 
 const normalizarTexto = (txt = "") => String(txt)
   .toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
 
-const isImagemResiduo = (v = "") => v.includes("/") || /\.(png|jpg|jpeg|webp|svg)$/i.test(v.trim());
-const obterIconePorTipo = (tipo, explicit = null) => explicit || mapaIconesResiduo[normalizarTexto(tipo)] || "fa-box-archive";
-const isPedidoConcluido = (p) => ["concluído", "concluido"].includes(normalizarTexto(p?.status));
+const isImagemResiduo = (valor = "") =>
+  valor.includes("/") || /\.(png|jpg|jpeg|webp|svg)$/i.test(valor.trim());
+
+const obterIconePorTipo = (tipo, iconeExplicit = null) =>
+  iconeExplicit || mapaIconesResiduo[normalizarTexto(tipo)] || "fa-box-archive";
+
+const isPedidoConcluido = (pedido) =>
+  ["concluído", "concluido"].includes(normalizarTexto(pedido?.status));
 
 function formatDateKey(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
 function isSameDate(d1, d2) {
-  return d1.getFullYear() === d2.getFullYear() && d1.getMonth() === d2.getMonth() && d1.getDate() === d2.getDate();
+  return (
+    d1.getFullYear() === d2.getFullYear() &&
+    d1.getMonth() === d2.getMonth() &&
+    d1.getDate() === d2.getDate()
+  );
 }
 
 function formatarDataBR(dataISO) {
   if (typeof dataISO === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dataISO)) {
-    const [, m, d] = dataISO.split("-");
-    return `${d}/${m}`;
+    const [, mes, dia] = dataISO.split("-");
+    return `${dia}/${mes}`;
   }
   return "Hoje";
 }
@@ -105,7 +116,8 @@ export async function buscarDadosPorCep(cepBruto) {
   const cep = String(cepBruto || "").replace(/\D/g, "");
   if (cep.length !== 8) return null;
   try {
-    const data = await (await fetch(`https://viacep.com.br/ws/${cep}/json/`)).json();
+    const resp = await fetch(`https://viacep.com.br/ws/${cep}/json/`);
+    const data = await resp.json();
     if (data.erro) return null;
     return {
       cep: data.cep, endereco: data.logradouro || "", bairro: data.bairro || "",
@@ -123,21 +135,38 @@ function mostrarToast(mensagem, tipo = "info") {
     toast = document.createElement("div");
     toast.id = "ecocoleta-toast";
     toast.setAttribute("role", "status");
-    toast.style.cssText = "position:fixed;left:50%;bottom:84px;transform:translateX(-50%) translateY(12px);z-index:9999;max-width:90vw;padding:10px 16px;border-radius:10px;font-size:13px;font-weight:600;color:#fff;background:rgba(18,29,40,0.96);border:1px solid #00d26a;box-shadow:0 8px 24px rgba(0,0,0,0.45);opacity:0;pointer-events:none;transition:opacity 0.2s ease,transform 0.2s ease";
+    toast.setAttribute("aria-live", "polite");
+    toast.style.cssText = [
+      "position:fixed", "left:50%", "bottom:84px",
+      "transform:translateX(-50%) translateY(12px)", "z-index:9999",
+      "max-width:90vw", "padding:10px 16px", "border-radius:10px",
+      "font-size:13px", "font-weight:600", "color:#ffffff",
+      "background:rgba(18,29,40,0.96)", "border:1px solid #00d26a",
+      "box-shadow:0 8px 24px rgba(0,0,0,0.45)", "opacity:0",
+      "pointer-events:none", "transition:opacity 0.2s ease,transform 0.2s ease"
+    ].join(";");
     document.body.appendChild(toast);
   }
   toast.style.borderColor = tipo === "erro" ? "#ef4444" : tipo === "aviso" ? "#f59e0b" : "#00d26a";
   toast.textContent = mensagem;
-  requestAnimationFrame(() => { toast.style.opacity = "1"; toast.style.transform = "translateX(-50%) translateY(0)"; });
+  requestAnimationFrame(() => {
+    toast.style.opacity = "1";
+    toast.style.transform = "translateX(-50%) translateY(0)";
+  });
   if (toastTimeoutId) clearTimeout(toastTimeoutId);
-  toastTimeoutId = setTimeout(() => { toast.style.opacity = "0"; toast.style.transform = "translateX(-50%) translateY(12px)"; }, 2800);
+  toastTimeoutId = setTimeout(() => {
+    toast.style.opacity = "0";
+    toast.style.transform = "translateX(-50%) translateY(12px)";
+  }, 2800);
 }
 
 export function goToScreen(screenId) {
   document.querySelectorAll(".screen").forEach((s) => s.classList.remove("active"));
   document.getElementById(screenId)?.classList.add("active");
   document.querySelectorAll(".bottom-nav .nav-btn").forEach((btn) => {
-    const match = (btn.dataset.screen || "") === screenId || (btn.getAttribute("onclick") || "").includes(screenId);
+    const match =
+      (btn.dataset.screen || "") === screenId ||
+      (btn.getAttribute("onclick") || "").includes(screenId);
     btn.classList.toggle("active", match);
   });
   if (screenId === "screen-pontos" || screenId === "screen-recompensas") {
@@ -152,24 +181,31 @@ export function switchTab(button, screenId) {
 }
 
 export function atualizarItensReporte() {
-  const sel = document.getElementById("tipoResiduo");
-  const grp = document.getElementById("grupoOutroItem");
-  const inp = document.getElementById("outroItemReporte");
-  if (!sel || !grp) return;
-  if (sel.value) {
-    grp.hidden = false;
-    const sug = ITENS_POR_RESIDUO[sel.value] || [];
-    if (inp && sug.length) inp.placeholder = `Ex: ${sug.slice(0, 3).join(", ")}...`;
+  const selectResiduo = document.getElementById("tipoResiduo");
+  const grupoOutroItem = document.getElementById("grupoOutroItem");
+  const inputOutro = document.getElementById("outroItemReporte");
+  if (!selectResiduo || !grupoOutroItem) return;
+  if (selectResiduo.value) {
+    grupoOutroItem.hidden = false;
+    const sugestoes = ITENS_POR_RESIDUO[selectResiduo.value] || [];
+    if (inputOutro && sugestoes.length) {
+      inputOutro.placeholder = `Ex: ${sugestoes.slice(0, 3).join(", ")}...`;
+    }
   } else {
-    grp.hidden = true;
-    if (inp) inp.value = "";
+    grupoOutroItem.hidden = true;
+    if (inputOutro) inputOutro.value = "";
   }
 }
 
 function extrairDadosBotao(btn) {
   if (!btn) return null;
-  const nome = btn.dataset.residuo?.trim() || (btn.querySelector("span")?.innerText || btn.innerText).trim();
-  const icone = btn.dataset.icone?.trim() || btn.querySelector("img")?.getAttribute("src")?.trim() || obterIconePorTipo(nome);
+  const spanText = btn.querySelector("span");
+  const nome = btn.dataset.residuo?.trim() || (spanText ? spanText.innerText.trim() : btn.innerText.trim());
+  const imgEl = btn.querySelector("img");
+  const icone =
+    btn.dataset.icone?.trim() ||
+    (imgEl?.getAttribute("src") ? imgEl.getAttribute("src").trim() : null) ||
+    obterIconePorTipo(nome);
   return { nome, icone };
 }
 
@@ -215,21 +251,25 @@ export function aplicarRegraDiasNosBotoes(setorUsuario = perfilAtual?.setor || n
 
 export function ativarBotao(eventOrElement) {
   eventOrElement?.preventDefault?.();
-  const btn = (eventOrElement?.currentTarget || eventOrElement?.target || eventOrElement)?.closest?.(".tiporesiduo button");
-  if (!btn) return;
-  if (btn.disabled || btn.classList.contains("btn-bloqueado")) {
-    if (btn.title) mostrarToast(btn.title, "aviso");
+  const origem = eventOrElement?.currentTarget || eventOrElement?.target || eventOrElement || this;
+  const clickedBtn = origem?.closest ? origem.closest(".tiporesiduo button") : null;
+  if (!clickedBtn) return;
+  if (clickedBtn.disabled || clickedBtn.classList.contains("btn-bloqueado")) {
+    if (clickedBtn.title) mostrarToast(clickedBtn.title, "aviso");
     return;
   }
-  document.querySelectorAll(".tiporesiduo button").forEach((b) => { b.classList.remove("selected"); b.setAttribute("aria-pressed", "false"); });
-  btn.classList.add("selected");
-  btn.setAttribute("aria-pressed", "true");
-  const dados = extrairDadosBotao(btn);
+  document.querySelectorAll(".tiporesiduo button").forEach((btn) => {
+    btn.classList.remove("selected");
+    btn.setAttribute("aria-pressed", "false");
+  });
+  clickedBtn.classList.add("selected");
+  clickedBtn.setAttribute("aria-pressed", "true");
+  const dados = extrairDadosBotao(clickedBtn);
   if (dados) {
     tipoResiduoSelecionado = dados.nome;
     iconeResiduoSelecionado = dados.icone;
-    const hidden = document.getElementById("tipo-residuo-selecionado");
-    if (hidden) hidden.value = dados.nome;
+    const hiddenInput = document.getElementById("tipo-residuo-selecionado");
+    if (hiddenInput) hiddenInput.value = dados.nome;
   }
 }
 
@@ -244,7 +284,11 @@ function salvarPedidosUsuario() {
 function mapearRegistroBancoParaPedido(row) {
   const dataISO = row.preferred_date || formatDateKey(today);
   const tipo = row.tipo_residuo || "Resíduo";
-  return { id: row.id, tipo, data: formatarDataBR(dataISO), dataISO, status: row.status || "Pendente", icone: obterIconePorTipo(tipo), observacao: row.notes || "", origem: row.origem || "agendamento" };
+  return {
+    id: row.id, tipo, data: formatarDataBR(dataISO), dataISO,
+    status: row.status || "Pendente", icone: obterIconePorTipo(tipo),
+    observacao: row.notes || "", origem: row.origem || "agendamento"
+  };
 }
 
 async function carregarPedidosUsuario() {
@@ -266,8 +310,8 @@ async function carregarPedidosUsuario() {
   } catch { pedidosData = []; }
 }
 
-const getStatusMeta = (p) => {
-  const st = normalizarTexto(p?.status || "Pendente");
+const getStatusMeta = (pedido) => {
+  const st = normalizarTexto(pedido?.status || "Pendente");
   if (st === "concluido") return { classeBadge: "status-confirmed", icone: "fa-check", corCalendario: "blue" };
   if (st === "em coleta") return { classeBadge: "status-confirmed", icone: "fa-truck", corCalendario: "yellow" };
   return { classeBadge: "status-pending", icone: "fa-clock", corCalendario: "green" };
@@ -282,7 +326,9 @@ function normalizarDataPedido(pedido) {
     const [d, m] = pedido.data.trim().split("/").map(Number);
     const base = new Date(today);
     const cand = new Date(base.getFullYear(), m - 1, d);
-    if (cand < new Date(base.getFullYear(), base.getMonth(), base.getDate() - 7)) cand.setFullYear(base.getFullYear() + 1);
+    if (cand < new Date(base.getFullYear(), base.getMonth(), base.getDate() - 7)) {
+      cand.setFullYear(base.getFullYear() + 1);
+    }
     return cand;
   }
   return null;
@@ -295,7 +341,9 @@ function atualizarMetricasPerfil(pedidos = pedidosData) {
   const elRec = document.getElementById("reciclagem") || document.querySelector('label[for="reciclagem"]');
   const concluidos = lista.filter(isPedidoConcluido).length;
   const total = lista.length;
-  const pontos = Number.isFinite(Number(perfilAtual?.pontos_eco)) ? Number(perfilAtual.pontos_eco) : 0;
+  const pontos = Number.isFinite(Number(perfilAtual?.pontos_eco))
+    ? Number(perfilAtual.pontos_eco)
+    : concluidos * 20;
   if (elTotal) elTotal.textContent = String(total);
   if (elPontos) elPontos.textContent = String(pontos);
   if (elRec) elRec.textContent = `${total === 0 ? 0 : Math.round((concluidos / total) * 100)}%`;
@@ -304,7 +352,9 @@ function atualizarMetricasPerfil(pedidos = pedidosData) {
 function renderizarIconePedido(icone, tipo, isPendente) {
   const cls = isPendente ? "iconn" : "icon";
   const resolved = obterIconePorTipo(tipo, icone);
-  if (isImagemResiduo(resolved)) return `<img src="${escapeHTML(resolved)}" alt="${escapeHTML(tipo)}" class="pedido-icone ${cls}">`;
+  if (isImagemResiduo(resolved)) {
+    return `<img src="${escapeHTML(resolved)}" alt="${escapeHTML(tipo)}" class="pedido-icone ${cls}">`;
+  }
   const fa = resolved.startsWith("fa-") ? resolved : `fa-${resolved}`;
   return `<i class="fa-solid ${escapeHTML(fa)} pedido-icone ${cls}" aria-hidden="true"></i>`;
 }
@@ -324,7 +374,9 @@ function renderizarProximaColeta() {
   const secao = container?.closest(".proxima-recolha, .card-recolha") || null;
   if (!container) return;
   const hojeZero = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  const ativos = pedidosData.filter((p) => !isPedidoConcluido(p)).map((p) => ({ pedido: p, dataObj: normalizarDataPedido(p) }))
+  const ativos = pedidosData
+    .filter((p) => !isPedidoConcluido(p))
+    .map((p) => ({ pedido: p, dataObj: normalizarDataPedido(p) }))
     .sort((a, b) => (!a.dataObj ? 1 : !b.dataObj ? -1 : a.dataObj - b.dataObj));
   if (!ativos.length) { container.innerHTML = ""; if (secao) secao.style.display = "none"; return; }
   if (secao) secao.style.display = "";
@@ -339,12 +391,12 @@ function renderizarProximaColeta() {
   if (metaEl) metaEl.textContent = formatarMetaProximaColeta(dataObj, pedido.data);
   if (chipEl) chipEl.textContent = `#${(pedido.tipo || "Reciclagem").split("/")[0].trim().replace(/\s+/g, "")}`;
   if (hojeEl) {
+    hojeEl.classList.remove("is-tomorrow");
     if (dataObj) {
       const diff = Math.round((new Date(dataObj.getFullYear(), dataObj.getMonth(), dataObj.getDate()) - hojeZero) / 86400000);
-      hojeEl.classList.toggle("is-tomorrow", diff === 1);
       hojeEl.textContent = diff === 0 ? "Hoje na sua rua" : diff === 1 ? "Amanhã na sua rua" : formatarDiaColeta(dataObj, pedido.data);
+      if (diff === 1) hojeEl.classList.add("is-tomorrow");
     } else {
-      hojeEl.classList.remove("is-tomorrow");
       hojeEl.textContent = formatarDiaColeta(null, pedido.data);
     }
   }
@@ -355,9 +407,14 @@ function renderizarProximaColeta() {
   container.innerHTML = `<span class="badge-status ${meta.classeBadge}" data-pickup-date="${dataObj ? formatDateKey(dataObj) : ""}">${escapeHTML(pedido.status)} <i class="fa-solid ${meta.icone}" aria-hidden="true"></i></span>`;
 }
 
+function ensureTodaySampleEvent() {
+  const key = formatDateKey(today);
+  if (!sampleEvents[key]) sampleEvents[key] = ["yellow", "green"];
+}
+
 function sincronizarEventosCalendario() {
   Object.keys(sampleEvents).forEach((k) => delete sampleEvents[k]);
-  sampleEvents[formatDateKey(today)] = ["yellow", "green"];
+  ensureTodaySampleEvent();
   pedidosData.forEach((p) => {
     if (isPedidoConcluido(p)) return;
     const d = normalizarDataPedido(p);
@@ -374,11 +431,16 @@ export function renderizarPedidos(filtro = filtroAtual) {
   filtroAtual = filtro;
   const lista = document.getElementById("fullRequestsList");
   if (lista) {
-    const filtrados = filtro === "todos" ? pedidosData : pedidosData.filter((p) => normalizarTexto(p.status) === normalizarTexto(filtro));
-    lista.innerHTML = filtrados.length ? filtrados.map((p) => {
-      const meta = getStatusMeta(p);
-      return `<div class="schedule-item"><div class="icon-info">${renderizarIconePedido(p.icone, p.tipo, normalizarTexto(p.status) === "pendente")}<div><p class="schedule-title">${escapeHTML(p.tipo)}</p><p class="schedule-time">Solicitado em: ${escapeHTML(p.data)}</p></div></div><div class="schedule-actions"><span class="badge-status ${meta.classeBadge}">${escapeHTML(p.status)} <i class="fa-solid ${meta.icone}" aria-hidden="true"></i></span><button type="button" class="btn-excluir-pedido" onclick="excluirPedido('${escapeHTML(String(p.id))}')" title="Excluir pedido"><i class="fa-solid fa-trash" aria-hidden="true"></i></button></div></div>`;
-    }).join("") : `<p style="text-align:center;color:var(--text-gray);font-size:12px;padding:20px;">Nenhum pedido encontrado.</p>`;
+    const filtrados = filtro === "todos"
+      ? pedidosData
+      : pedidosData.filter((p) => normalizarTexto(p.status) === normalizarTexto(filtro));
+    lista.innerHTML = filtrados.length
+      ? filtrados.map((p) => {
+          const meta = getStatusMeta(p);
+          const isPendente = normalizarTexto(p.status) === "pendente";
+          return `<div class="schedule-item"><div class="icon-info">${renderizarIconePedido(p.icone, p.tipo, isPendente)}<div><p class="schedule-title">${escapeHTML(p.tipo)}</p><p class="schedule-time">Solicitado em: ${escapeHTML(p.data)}</p></div></div><div class="schedule-actions"><span class="badge-status ${meta.classeBadge}">${escapeHTML(p.status)} <i class="fa-solid ${meta.icone}" aria-hidden="true"></i></span><button type="button" class="btn-excluir-pedido" onclick="excluirPedido('${escapeHTML(String(p.id))}')" title="Excluir pedido"><i class="fa-solid fa-trash" aria-hidden="true"></i></button></div></div>`;
+        }).join("")
+      : `<p style="text-align:center;color:var(--text-gray);font-size:12px;padding:20px;">Nenhum pedido encontrado.</p>`;
   }
   const contador = document.getElementById("pedidos");
   if (contador) contador.innerText = `${pedidosData.length} ${pedidosData.length === 1 ? "pedido" : "pedidos"}`;
@@ -467,12 +529,9 @@ async function resolverSetorPorRua(endereco, cidadeIbge) {
   const ibge = cidadeIbge || "4105607";
   if (!ruaLimpa) return null;
   const { data, error } = await supabase
-    .from("ruas_setores")
-    .select("setor")
-    .eq("cidade_ibge", ibge)
-    .ilike("nome_rua", `%${ruaLimpa}%`)
-    .limit(1)
-    .maybeSingle();
+    .from("ruas_setores").select("setor")
+    .eq("cidade_ibge", ibge).ilike("nome_rua", `%${ruaLimpa}%`)
+    .limit(1).maybeSingle();
   return error ? null : data?.setor || null;
 }
 
@@ -596,36 +655,49 @@ export async function renderizarCentralPontos() {
 
 function renderCalendar() {
   const monthYearEl = document.getElementById("month-year");
-  const weekEl = document.getElementById("calendar-week");
-  if (!monthYearEl || !weekEl) return;
-  const start = new Date(referenceDate); start.setHours(0, 0, 0, 0); start.setDate(referenceDate.getDate() - referenceDate.getDay());
-  const end = new Date(start); end.setDate(start.getDate() + 6);
-  monthYearEl.textContent = `${monthNames[end.getMonth()]} ${end.getFullYear()}`;
-  weekEl.innerHTML = "";
+  const calendarWeekEl = document.getElementById("calendar-week");
+  if (!monthYearEl || !calendarWeekEl) return;
+  const startOfWeek = new Date(referenceDate);
+  startOfWeek.setHours(0, 0, 0, 0);
+  startOfWeek.setDate(referenceDate.getDate() - referenceDate.getDay());
+  const endOfWeek = new Date(startOfWeek);
+  endOfWeek.setDate(startOfWeek.getDate() + 6);
+  const activeMonth = endOfWeek.getMonth();
+  const activeYear = endOfWeek.getFullYear();
+  monthYearEl.textContent = `${monthNames[activeMonth]} ${activeYear}`;
+  calendarWeekEl.innerHTML = "";
   for (let i = 0; i < 7; i++) {
-    const cur = new Date(start); cur.setDate(start.getDate() + i);
-    const col = document.createElement("div");
-    col.className = `day-column ${cur.getMonth() === end.getMonth() ? "current-month" : "other-month"}${isSameDate(cur, today) ? " today" : ""}`;
-    col.innerHTML = `<span class="day-name">${dayNames[i]}</span><span class="day-number">${String(cur.getDate()).padStart(2, "0")}</span>`;
-    const dots = sampleEvents[formatDateKey(cur)];
-    if (dots) {
-      col.classList.add("has-pickup");
-      col.innerHTML += `<div class="event-dots">${dots.map((c) => `<span class="event-dot dot-${c}"></span>`).join("")}</div>`;
+    const currentDay = new Date(startOfWeek);
+    currentDay.setDate(startOfWeek.getDate() + i);
+    const dayCol = document.createElement("div");
+    dayCol.className = `day-column ${currentDay.getMonth() === activeMonth ? "current-month" : "other-month"}${isSameDate(currentDay, today) ? " today" : ""}`;
+    dayCol.innerHTML = `<span class="day-name">${dayNames[i]}</span><span class="day-number">${String(currentDay.getDate()).padStart(2, "0")}</span>`;
+    const dateKey = formatDateKey(currentDay);
+    if (sampleEvents[dateKey]) {
+      dayCol.classList.add("has-pickup");
+      dayCol.innerHTML += `<div class="event-dots">${sampleEvents[dateKey].map((c) => `<span class="event-dot dot-${c}"></span>`).join("")}</div>`;
     }
-    weekEl.appendChild(col);
+    calendarWeekEl.appendChild(dayCol);
   }
 }
 
-export function changeWeek(deltaDays) { referenceDate.setDate(referenceDate.getDate() + deltaDays); renderCalendar(); }
+export function changeWeek(deltaDays) {
+  referenceDate.setDate(referenceDate.getDate() + deltaDays);
+  renderCalendar();
+}
 
 function iniciarCalendario() {
-  sampleEvents[formatDateKey(today)] = sampleEvents[formatDateKey(today)] || ["yellow", "green"];
+  ensureTodaySampleEvent();
   renderCalendar();
   if (!calendarInitialized) {
     calendarInitialized = true;
-    setInterval(() => {
+    calendarIntervalId = setInterval(() => {
       const agora = new Date();
-      if (!isSameDate(agora, today)) { today = agora; referenceDate = new Date(agora); sincronizarEventosCalendario(); }
+      if (!isSameDate(agora, today)) {
+        today = agora;
+        referenceDate = new Date(agora);
+        sincronizarEventosCalendario();
+      }
     }, 60000);
   }
 }
@@ -643,7 +715,10 @@ async function sincronizarEstadoCidadao(exibirToast = false) {
 
 async function assinarRealtimeCidadao(userId) {
   if (!userId) return;
-  if (canalRealtimeCidadao) { try { await supabase.removeChannel(canalRealtimeCidadao); } catch {} canalRealtimeCidadao = null; }
+  if (canalRealtimeCidadao) {
+    try { await supabase.removeChannel(canalRealtimeCidadao); } catch {}
+    canalRealtimeCidadao = null;
+  }
   canalRealtimeCidadao = supabase
     .channel(`cidadao-sync-${userId}`)
     .on("postgres_changes", { event: "*", schema: "public", table: "pontos_coleta", filter: `user_id=eq.${userId}` }, async (payload) => {
@@ -667,7 +742,9 @@ async function assinarRealtimeCidadao(userId) {
 async function executarLogoutSeguro() {
   if (logoutEmAndamento) return;
   logoutEmAndamento = true;
-  const canal = canalRealtimeCidadao; canalRealtimeCidadao = null;
+  if (calendarIntervalId) { clearInterval(calendarIntervalId); calendarIntervalId = null; }
+  const canal = canalRealtimeCidadao;
+  canalRealtimeCidadao = null;
   try { if (canal) await Promise.race([supabase.removeChannel(canal), new Promise((r) => setTimeout(r, 1200))]); } catch {}
   try { if (typeof sairDoSistema === "function") { await sairDoSistema(); return; } } catch {}
   try { await supabase.auth.signOut(); } finally { logoutEmAndamento = false; window.location.replace("./login.html"); }
