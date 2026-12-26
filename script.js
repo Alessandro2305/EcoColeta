@@ -1,11 +1,14 @@
 import { supabase } from "./supabase-config.js";
 import { verificarAcesso, sairDoSistema } from "./auth.js";
+import { renderizarCentralPontos, resgatarRecompensaEco } from "./pontos.js";
 
 let usuarioAtual = null;
 let perfilAtual = null;
 let toastTimeoutId = null;
+let canalRealtimeCidadao = null;
+let logoutEmAndamento = false;
 
-// --- CONSTANTES DE DATA / CALENDÁRIO (DECLARADAS ANTES DO USO) ---
+// --- CONSTANTES DE DATA / CALENDÁRIO ---
 
 const monthNames = [
   "Janeiro",
@@ -31,6 +34,13 @@ const diasSemanaExtenso = [
   "Sexta-feira",
   "Sábado"
 ];
+
+// 0=Dom, 1=Seg, 2=Ter, 3=Qua, 4=Qui, 5=Sex, 6=Sáb
+const DIAS_COLETA_SETOR = {
+  A: [1, 3, 5],
+  B: [2, 4, 6]
+};
+const DIAS_JARDIM_MADEIRA = [5];
 
 let today = new Date();
 let referenceDate = new Date(today);
@@ -58,6 +68,14 @@ function ensureTodaySampleEvent() {
   if (!sampleEvents[key]) {
     sampleEvents[key] = ["yellow", "green"];
   }
+}
+
+function normalizarTexto(txt = "") {
+  return String(txt)
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
 }
 
 // --- VIACEP ---
@@ -243,7 +261,7 @@ function isImagemResiduo(valor = "") {
 
 function obterIconePorTipo(tipo, iconeExplicit = null) {
   if (iconeExplicit) return iconeExplicit;
-  const chave = (tipo || "").toLowerCase().trim();
+  const chave = normalizarTexto(tipo);
   return mapaIconesResiduo[chave] || "fa-box-archive";
 }
 
@@ -274,6 +292,11 @@ export function ativarBotao(eventOrElement) {
   const clickedBtn = origem?.closest ? origem.closest(".tiporesiduo button") : null;
   if (!clickedBtn) return;
 
+  if (clickedBtn.disabled || clickedBtn.classList.contains("btn-bloqueado")) {
+    if (clickedBtn.title) mostrarToast(clickedBtn.title, "aviso");
+    return;
+  }
+
   document.querySelectorAll(".tiporesiduo button").forEach((btn) => {
     btn.classList.remove("selected");
     btn.setAttribute("aria-pressed", "false");
@@ -289,6 +312,66 @@ export function ativarBotao(eventOrElement) {
     const hiddenInput = document.getElementById("tipo-residuo-selecionado");
     if (hiddenInput) hiddenInput.value = dados.nome;
   }
+}
+
+// --- REGRAS DE SETOR E DIAS DE COLETA ---
+
+export function podeSolicitarHoje(tipoResiduo, setor, dataBase = new Date()) {
+  const amanha = new Date(dataBase);
+  amanha.setDate(amanha.getDate() + 1);
+  const diaAmanha = amanha.getDay();
+  const tipo = normalizarTexto(tipoResiduo);
+
+  if (tipo.includes("jardim") || tipo.includes("madeira") || tipo.includes("poda")) {
+    const liberado = DIAS_JARDIM_MADEIRA.includes(diaAmanha);
+    return {
+      liberado,
+      motivo: liberado
+        ? "Coleta de Jardim/Madeira amanhã (sexta-feira)."
+        : "Jardim e Madeira: liberado apenas na quinta-feira (coleta na sexta)."
+    };
+  }
+
+  const diasDoSetor = DIAS_COLETA_SETOR[setor];
+  if (!diasDoSetor) {
+    return { liberado: true, motivo: "Setor não definido para esta rua." };
+  }
+
+  const liberado = diasDoSetor.includes(diaAmanha);
+  return {
+    liberado,
+    motivo: liberado
+      ? `Coleta do Setor ${setor} amanhã.`
+      : setor === "A"
+        ? "Setor A: solicite domingo, terça ou quinta (coleta seg/qua/sex)."
+        : "Setor B: solicite segunda, quarta ou sexta (coleta ter/qui/sáb)."
+  };
+}
+
+export function aplicarRegraDiasNosBotoes(setorUsuario = perfilAtual?.setor || null) {
+  document.querySelectorAll(".tiporesiduo button").forEach((btn) => {
+    const dados = extrairDadosBotao(btn);
+    const { liberado, motivo } = podeSolicitarHoje(dados?.nome, setorUsuario);
+    btn.disabled = !liberado;
+    btn.classList.toggle("btn-bloqueado", !liberado);
+    btn.title = motivo;
+  });
+}
+
+async function resolverSetorPorRua(endereco, cidadeIbge) {
+  const ruaLimpa = String(endereco || "").split(",")[0].trim();
+  const ibge = cidadeIbge || "4105607";
+  if (!ruaLimpa) return null;
+
+  const { data, error } = await supabase
+    .from("ruas_setores")
+    .select("setor")
+    .eq("cidade_ibge", ibge)
+    .ilike("nome_rua", `%${ruaLimpa}%`)
+    .limit(1)
+    .maybeSingle();
+
+  return error ? null : data?.setor || null;
 }
 
 // --- 3. GERENCIAMENTO E HISTÓRICO DE PEDIDOS (SUPABASE + LOCALSTORAGE) ---
@@ -441,7 +524,8 @@ function atualizarMetricasPerfil(pedidos = pedidosData) {
 
   const concluidos = listaPedidos.filter(isPedidoConcluido).length;
   const total = listaPedidos.length;
-  const pontos = concluidos * 20;
+  const pontos =
+    typeof perfilAtual?.pontos_eco === "number" ? perfilAtual.pontos_eco : concluidos * 20;
   const pct = total === 0 ? 0 : Math.round((concluidos / total) * 100);
 
   if (totalSolicitacoes) totalSolicitacoes.textContent = String(total);
@@ -789,7 +873,7 @@ export async function salvarPedido(event) {
   goToScreen("screen-history");
 }
 
-// --- 4. PERFIL DO USUÁRIO (SUPABASE) ---
+// --- 4. PERFIL DO USUÁRIO E PONTOS (SUPABASE) ---
 
 function isUrlAvatarSegura(url = "") {
   const valor = String(url).trim();
@@ -817,7 +901,9 @@ function aplicarFotoAvatar(url) {
 async function carregarDadosPerfil(userId, emailAuth) {
   const { data: perfil, error } = await supabase
     .from("perfis")
-    .select("nome, endereco, cep, cidade, uf, cidade_ibge, setor, avatar_url")
+    .select(
+      "id, nome, role, cpf, telefone, endereco, cep, numero_casa, cidade, uf, cidade_ibge, setor, avatar_url, pontos_eco"
+    )
     .eq("id", userId)
     .single();
 
@@ -826,14 +912,16 @@ async function carregarDadosPerfil(userId, emailAuth) {
     return;
   }
 
-  if (!perfil.setor && perfil.endereco && typeof globalThis.resolverSetorPorRua === "function") {
-    perfil.setor = await globalThis.resolverSetorPorRua(perfil.endereco, perfil.cidade_ibge);
+  if (!perfil.setor && perfil.endereco) {
+    perfil.setor = await resolverSetorPorRua(perfil.endereco, perfil.cidade_ibge);
   }
 
   perfilAtual = perfil;
+  aplicarRegraDiasNosBotoes(perfilAtual?.setor || null);
 
-  if (typeof globalThis.aplicarRegraDiasNosBotoes === "function") {
-    globalThis.aplicarRegraDiasNosBotoes(perfilAtual?.setor || null);
+  const elPontos = document.getElementById("saldoPontosEco");
+  if (elPontos) {
+    elPontos.textContent = String(perfil.pontos_eco ?? 0);
   }
 
   const inputNome = document.getElementById("nome");
@@ -950,6 +1038,44 @@ export async function handleUploadAvatar(event) {
   mostrarToast("Foto de perfil atualizada com sucesso!");
 }
 
+export async function buscarExtratoPontos(userId = usuarioAtual?.id) {
+  if (!userId) return [];
+  const { data, error } = await supabase
+    .from("pontos_extrato")
+    .select("id, acao, delta, descricao, ponto_coleta_id, created_at")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(20);
+
+  if (error) {
+    console.warn("Não foi possível carregar pontos_extrato:", error.message);
+    return [];
+  }
+  return data || [];
+}
+
+async function atualizarTelaPontos() {
+  await renderizarCentralPontos({
+    userId: usuarioAtual?.id,
+    saldoAtual: perfilAtual?.pontos_eco ?? 0,
+    onResgatar: async (recompensaId) => {
+      await resgatarRecompensaEco(recompensaId, {
+        usuarioAtual,
+        onToast: mostrarToast,
+        onSucesso: async (resgate) => {
+          if (perfilAtual && typeof resgate?.saldo_restante === "number") {
+            perfilAtual.pontos_eco = resgate.saldo_restante;
+          } else if (usuarioAtual?.id) {
+            await carregarDadosPerfil(usuarioAtual.id, usuarioAtual.email);
+          }
+          atualizarMetricasPerfil();
+          await atualizarTelaPontos();
+        }
+      });
+    }
+  });
+}
+
 // --- 5. CALENDÁRIO SEMANAL ---
 
 function renderCalendar() {
@@ -1014,183 +1140,17 @@ export function mudarSemana(deltaDias) {
   renderCalendar();
 }
 
-// --- 6. INICIALIZAÇÃO ---
+// --- 6. REALTIME E LOGOUT ---
 
-export async function iniciarApp() {
-  const acesso = await verificarAcesso();
-  if (!acesso?.autorizado) return;
-
-  usuarioAtual = acesso.usuario;
-  ensureTodaySampleEvent();
-  await carregarDadosPerfil(usuarioAtual.id, usuarioAtual.email);
-  await carregarPedidosUsuario();
-  renderizarPedidos("todos");
-
-  if (!calendarInitialized) {
-    calendarInitialized = true;
-    renderCalendar();
-    calendarIntervalId = setInterval(() => {
-      const agora = new Date();
-      if (!isSameDate(agora, today)) {
-        today = agora;
-        referenceDate = new Date(today);
-        sincronizarEventosCalendario();
-      }
-    }, 60_000);
-  }
-}
-
-window.goToScreen = goToScreen;
-window.switchTab = switchTab;
-window.ativarBotao = ativarBotao;
-window.atualizarItensReporte = atualizarItensReporte;
-window.filterRequests = filterRequests;
-window.excluirPedido = excluirPedido;
-window.salvarPedido = salvarPedido;
-window.salvarDadosPerfil = salvarDadosPerfil;
-window.handleUploadAvatar = handleUploadAvatar;
-window.mudarSemana = mudarSemana;
-window.sairDoSistema = sairDoSistema;
-
-document.addEventListener("DOMContentLoaded", iniciarApp);
-
-document.addEventListener("DOMContentLoaded", async () => {
-  const perfil = await verificarAcesso("cidadao");
-  if (!perfil) return;
-
-  const {
-    data: { user }
-  } = await supabase.auth.getUser();
-  usuarioAtual = user || { id: perfil.id, email: perfil.email || "" };
-
-  initCalendar();
-  await carregarDadosPerfil(usuarioAtual.id, usuarioAtual.email);
-  await carregarPedidosUsuario();
-  renderizarPedidos("todos");
-
-  document
-    .querySelectorAll("#screen-agendar form, #screen-reportar form")
-    .forEach((form) => {
-      form.addEventListener("submit", async (event) => {
-        if (usuarioAtual?.id && (!perfilAtual || !perfilAtual.cidade_ibge)) {
-          const cepCampo = document.getElementById("cep")?.value.trim() || perfilAtual?.cep;
-          const dadosCep = await buscarDadosPorCep(cepCampo);
-          if (dadosCep) {
-            perfilAtual = {
-              ...(perfilAtual || {}),
-              cep: dadosCep.cep,
-              cidade: dadosCep.cidade,
-              uf: dadosCep.uf,
-              cidade_ibge: dadosCep.cidade_ibge
-            };
-          }
-        }
-        await salvarPedido(event);
-      });
-    });
-
-  document.getElementById("formPerfil")?.addEventListener("submit", salvarDadosPerfil);
-  document.getElementById("avatarInput")?.addEventListener("change", handleUploadAvatar);
-  document.getElementById("tipoResiduo")?.addEventListener("change", atualizarItensReporte);
-
-  document.querySelectorAll(".tiporesiduo button").forEach((btn) => {
-    btn.addEventListener("click", ativarBotao);
-  });
-  if (clickedBtn.disabled || clickedBtn.classList.contains("btn-bloqueado")) {
-  if (clickedBtn.title) mostrarToast(clickedBtn.title, "aviso");
-  return;
-}
-
-  document.getElementById("cep")?.addEventListener("blur", async (e) => {
-    const dadosCep = await buscarDadosPorCep(e.target.value);
-    if (!dadosCep) return;
-    const endInput = document.getElementById("endereco");
-    if (endInput && !endInput.value.trim() && dadosCep.endereco) {
-      endInput.value = dadosCep.endereco;
-    }
-  });
-});
-
-async function buscarExtratoPontos(userId) {
-  if (!userId) return [];
-  const { data, error } = await supabase
-    .from("pontos_extrato")
-    .select("id, acao, delta, descricao, ponto_coleta_id, created_at")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: false })
-    .limit(20);
-
-  if (error) {
-    console.warn("Não foi possível carregar pontos_extrato:", error.message);
-    return [];
-  }
-  return data || [];
-}
-
-async function sincronizarPerfilEPontos(userId) {
-  if (!userId) return null;
-
-  const { data: perfil, error } = await supabase
-    .from("perfis")
-    .select("id, nome, role, cpf, telefone, endereco, cep, numero_casa, avatar_url, cidade, uf, cidade_ibge, pontos_eco")
-    .eq("id", userId)
-    .single();
-
-  if (error) {
-    console.warn("Erro ao atualizar perfil:", error.message);
-    return null;
-  }
-
-  perfilAtual = perfil;
-  const elPontos = document.getElementById("saldoPontosEco");
-  if (elPontos) {
-    elPontos.textContent = String(perfil.pontos_eco ?? 0);
-  }
-
-  return perfil;
-}
-
-function assinarRealtimeCidadao(userId, onAtualizarPedidos) {
-  if (!userId) return null;
-
-  return supabase
-    .channel(`cidadao-${userId}`)
-    .on(
-      "postgres_changes",
-      { event: "*", schema: "public", table: "pontos_coleta", filter: `user_id=eq.${userId}` },
-      async () => {
-        if (typeof onAtualizarPedidos === "function") {
-          await onAtualizarPedidos();
-        }
-      }
-    )
-    .on(
-      "postgres_changes",
-      { event: "UPDATE", schema: "public", table: "perfis", filter: `id=eq.${userId}` },
-      async (payload) => {
-        if (perfilAtual && payload.new) {
-          perfilAtual.pontos_eco = payload.new.pontos_eco ?? perfilAtual.pontos_eco;
-          const elPontos = document.getElementById("saldoPontosEco");
-          if (elPontos) {
-            elPontos.textContent = String(perfilAtual.pontos_eco ?? 0);
-          }
-        }
-      }
-    )
-    .subscribe();
-}
-
-let canalCidadao = null;
-
-async function iniciarRealtimeCidadao(userId, recarregarTudo) {
+async function iniciarRealtimeCidadao(userId) {
   if (!userId) return;
 
-  if (canalCidadao) {
-    await supabase.removeChannel(canalCidadao);
-    canalCidadao = null;
+  if (canalRealtimeCidadao) {
+    await supabase.removeChannel(canalRealtimeCidadao);
+    canalRealtimeCidadao = null;
   }
 
-  canalCidadao = supabase
+  canalRealtimeCidadao = supabase
     .channel(`ecocoleta-cidadao-${userId}`)
     .on(
       "postgres_changes",
@@ -1202,9 +1162,8 @@ async function iniciarRealtimeCidadao(userId, recarregarTudo) {
       },
       async (payload) => {
         console.debug("[Realtime pontos_coleta]", payload.eventType, payload.new?.id, payload.new?.status);
-        if (typeof recarregarTudo === "function") {
-          await recarregarTudo(payload);
-        }
+        await carregarPedidosUsuario();
+        renderizarPedidos(filtroAtual);
       }
     )
     .on(
@@ -1216,11 +1175,13 @@ async function iniciarRealtimeCidadao(userId, recarregarTudo) {
         filter: `id=eq.${userId}`
       },
       async (payload) => {
-        if (typeof sincronizarPerfilEPontos === "function") {
-          await sincronizarPerfilEPontos(userId);
-        } else if (payload.new && typeof perfilAtual !== "undefined" && perfilAtual) {
+        if (perfilAtual && payload.new) {
           perfilAtual.pontos_eco = payload.new.pontos_eco ?? perfilAtual.pontos_eco;
+          perfilAtual.setor = payload.new.setor ?? perfilAtual.setor;
+          aplicarRegraDiasNosBotoes(perfilAtual.setor || null);
         }
+        await carregarDadosPerfil(userId, usuarioAtual?.email || "");
+        atualizarMetricasPerfil();
       }
     )
     .subscribe((status, err) => {
@@ -1230,7 +1191,13 @@ async function iniciarRealtimeCidadao(userId, recarregarTudo) {
     });
 }
 
-let logoutEmAndamento = false;
+async function garantirRealtimeAtivo() {
+  if (!usuarioAtual?.id) return;
+  const estado = canalRealtimeCidadao?.state;
+  if (!canalRealtimeCidadao || (estado !== "joined" && estado !== "joining")) {
+    await iniciarRealtimeCidadao(usuarioAtual.id);
+  }
+}
 
 async function executarLogoutSeguro() {
   if (logoutEmAndamento) return;
@@ -1267,25 +1234,6 @@ async function executarLogoutSeguro() {
   }
 }
 
-window.sairApp = executarLogoutSeguro;
-
-document.addEventListener("click", async (event) => {
-  const alvo = event.target?.closest?.(
-    "#btnSair, #btnSairCidadao, #btnSairAdmin, [data-logout='true']"
-  );
-  if (!alvo) return;
-  event.preventDefault();
-  await executarLogoutSeguro();
-});
-
-async function garantirRealtimeAtivo() {
-  if (!usuarioAtual?.id) return;
-  const estado = canalRealtimeCidadao?.state;
-  if (!canalRealtimeCidadao || (estado !== "joined" && estado !== "joining")) {
-    await assinarRealtimeCidadao(usuarioAtual.id);
-  }
-}
-
 async function sincronizarAgora() {
   if (!usuarioAtual?.id) return;
   await carregarDadosPerfil(usuarioAtual.id, usuarioAtual.email);
@@ -1294,275 +1242,137 @@ async function sincronizarAgora() {
   await garantirRealtimeAtivo();
 }
 
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") {
-    void sincronizarAgora();
-  }
-});
+// --- 7. INICIALIZAÇÃO ---
 
-window.addEventListener("pageshow", () => {
-  void sincronizarAgora();
-});
+export async function iniciarApp() {
+  const acesso = await verificarAcesso("cidadao");
+  if (!acesso) return;
 
-// 0=Dom, 1=Seg, 2=Ter, 3=Qua, 4=Qui, 5=Sex, 6=Sáb
-const DIAS_COLETA_SETOR = {
-  A: [1, 3, 5], // Segunda, Quarta, Sexta
-  B: [2, 4, 6]  // Terça, Quinta, Sábado
-};
-const DIAS_JARDIM_MADEIRA = [5]; // Apenas Sexta-feira
+  const usuarioAuth = acesso.usuario || acesso;
+  const {
+    data: { user }
+  } = await supabase.auth.getUser();
 
-function normalizarSetorTexto(txt = "") {
-  return String(txt)
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim();
-}
-
-export function podeSolicitarHoje(tipoResiduo, setor, dataBase = new Date()) {
-  const amanha = new Date(dataBase);
-  amanha.setDate(amanha.getDate() + 1);
-  const diaAmanha = amanha.getDay();
-  const tipo = normalizarSetorTexto(tipoResiduo);
-
-  // Jardim e Madeira (toda a cidade): coleta sexta -> libera quinta
-  if (tipo.includes("jardim") || tipo.includes("madeira") || tipo.includes("poda")) {
-    const liberado = DIAS_JARDIM_MADEIRA.includes(diaAmanha);
-    return {
-      liberado,
-      motivo: liberado
-        ? "Coleta de Jardim/Madeira amanhã (sexta-feira)."
-        : "Jardim e Madeira: liberado apenas na quinta-feira (coleta na sexta)."
-    };
-  }
-
-  const diasDoSetor = DIAS_COLETA_SETOR[setor];
-  if (!diasDoSetor) {
-    return { liberado: true, motivo: "Setor não definido para esta rua." };
-  }
-
-  const liberado = diasDoSetor.includes(diaAmanha);
-  return {
-    liberado,
-    motivo: liberado
-      ? `Coleta do Setor ${setor} amanhã.`
-      : setor === "A"
-        ? "Setor A: solicite domingo, terça ou quinta (coleta seg/qua/sex)."
-        : "Setor B: solicite segunda, quarta ou sexta (coleta ter/qui/sáb)."
+  usuarioAtual = user || {
+    id: usuarioAuth.id,
+    email: usuarioAuth.email || ""
   };
+
+  ensureTodaySampleEvent();
+  await carregarDadosPerfil(usuarioAtual.id, usuarioAtual.email);
+  await carregarPedidosUsuario();
+  renderizarPedidos("todos");
+  await iniciarRealtimeCidadao(usuarioAtual.id);
+  await atualizarTelaPontos();
+
+  if (!calendarInitialized) {
+    calendarInitialized = true;
+    renderCalendar();
+    calendarIntervalId = setInterval(() => {
+      const agora = new Date();
+      if (!isSameDate(agora, today)) {
+        today = agora;
+        referenceDate = new Date(today);
+        sincronizarEventosCalendario();
+      }
+    }, 60_000);
+  }
 }
 
-export function aplicarRegraDiasNosBotoes(setorUsuario = perfilAtual?.setor || null) {
-  document.querySelectorAll(".tiporesiduo button").forEach((btn) => {
-    const dados = extrairDadosBotao(btn);
-    const { liberado, motivo } = podeSolicitarHoje(dados?.nome, setorUsuario);
-    btn.disabled = !liberado;
-    btn.classList.toggle("btn-bloqueado", !liberado);
-    btn.title = motivo;
-  });
-}
-
-async function resolverSetorPorRua(endereco, cidadeIbge) {
-  const ruaLimpa = String(endereco || "").split(",")[0].trim();
-  const ibge = cidadeIbge || "4105607";
-  if (!ruaLimpa) return null;
-
-  const { data, error } = await supabase
-    .from("ruas_setores")
-    .select("setor")
-    .eq("cidade_ibge", ibge)
-    .ilike("nome_rua", `%${ruaLimpa}%`)
-    .limit(1)
-    .maybeSingle();
-
-  return error ? null : data?.setor || null;
-}
-
-import {
-  renderizarCentralPontos,
-  resgatarRecompensaEco
-} from "./pontos.js";
-
-async function atualizarTelaPontos() {
-  await renderizarCentralPontos({
-    userId: usuarioAtual?.id,a
-    saldoAtual: perfilAtual?.pontos_eco ?? 0,
-    onResgatar: async (recompensaId) => {
-      await resgatarRecompensaEco(recompensaId, {
-        usuarioAtual,
-        onToast: mostrarToast,
-        onSucesso: async (resgate) => {
-          if (perfilAtual && typeof resgate?.saldo_restante === "number") {
-            perfilAtual.pontos_eco = resgate.saldo_restante;
-          } else if (usuarioAtual?.id) {
-            await carregarDadosPerfil(usuarioAtual.id, usuarioAtual.email);
+function registrarEventosUI() {
+  document
+    .querySelectorAll("#screen-agendar form, #screen-reportar form")
+    .forEach((form) => {
+      form.addEventListener("submit", async (event) => {
+        if (usuarioAtual?.id && (!perfilAtual || !perfilAtual.cidade_ibge)) {
+          const cepCampo = document.getElementById("cep")?.value.trim() || perfilAtual?.cep;
+          const dadosCep = await buscarDadosPorCep(cepCampo);
+          if (dadosCep) {
+            perfilAtual = {
+              ...(perfilAtual || {}),
+              cep: dadosCep.cep,
+              cidade: dadosCep.cidade,
+              uf: dadosCep.uf,
+              cidade_ibge: dadosCep.cidade_ibge
+            };
           }
-          atualizarMetricasPerfil();
-          await atualizarTelaPontos();
         }
+        await salvarPedido(event);
       });
+    });
+
+  document.getElementById("formPerfil")?.addEventListener("submit", salvarDadosPerfil);
+  document.getElementById("avatarInput")?.addEventListener("change", handleUploadAvatar);
+  document.getElementById("tipoResiduo")?.addEventListener("change", atualizarItensReporte);
+
+  document.querySelectorAll(".tiporesiduo button").forEach((btn) => {
+    btn.addEventListener("click", ativarBotao);
+  });
+
+  document.getElementById("cep")?.addEventListener("blur", async (e) => {
+    const dadosCep = await buscarDadosPorCep(e.target.value);
+    if (!dadosCep) return;
+    const endInput = document.getElementById("endereco");
+    if (endInput && !endInput.value.trim() && dadosCep.endereco) {
+      endInput.value = dadosCep.endereco;
     }
+  });
+
+  document.addEventListener("click", async (event) => {
+    const alvo = event.target?.closest?.(
+      "#btnSair, #btnSairCidadao, #btnSairAdmin, [data-logout='true']"
+    );
+    if (!alvo) return;
+    event.preventDefault();
+    await executarLogoutSeguro();
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      void sincronizarAgora();
+    }
+  });
+
+  window.addEventListener("pageshow", () => {
+    void sincronizarAgora();
   });
 }
 
 Object.assign(window, {
+  goToScreen,
+  switchTab,
+  ativarBotao,
+  atualizarItensReporte,
+  filterRequests,
+  excluirPedido,
+  salvarPedido,
+  salvarDadosPerfil,
+  handleUploadAvatar,
+  mudarSemana,
+  buscarExtratoPontos,
   atualizarTelaPontos,
   resgatarRecompensaEco: (id) =>
     resgatarRecompensaEco(id, {
       usuarioAtual,
       onToast: mostrarToast,
-      onSucesso: async () => {
-        if (usuarioAtual?.id) {
+      onSucesso: async (resgate) => {
+        if (perfilAtual && typeof resgate?.saldo_restante === "number") {
+          perfilAtual.pontos_eco = resgate.saldo_restante;
+        } else if (usuarioAtual?.id) {
           await carregarDadosPerfil(usuarioAtual.id, usuarioAtual.email);
         }
         atualizarMetricasPerfil();
         await atualizarTelaPontos();
       }
-    })
-});
-
-Object.assign(window, {
+    }),
+  renderizarCentralPontos,
+  aplicarRegraDiasNosBotoes,
+  podeSolicitarHoje,
   sairDoSistema: executarLogoutSeguro,
-  sairApp: executarLogoutSeguro,
-  aplicarRegraDiasNosBotoes,
-  resgatarRecompensaEco,
-  renderizarCentralPontos
+  sairApp: executarLogoutSeguro
 });
 
-
-const DIAS_COLETA_SETOR = { A: [1, 3, 5], B: [2, 4, 6] };
-const DIAS_JARDIM_MADEIRA = [5];
-
-function normalizarTexto(txt = "") {
-  return String(txt).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-}
-
-export function podeSolicitarHoje(tipoResiduo, setor, dataBase = new Date()) {
-  const amanha = new Date(dataBase);
-  amanha.setDate(amanha.getDate() + 1);
-  const diaAmanha = amanha.getDay();
-  const tipo = normalizarTexto(tipoResiduo);
-
-  if (tipo.includes("jardim") || tipo.includes("madeira") || tipo.includes("poda")) {
-    const liberado = DIAS_JARDIM_MADEIRA.includes(diaAmanha);
-    return {
-      liberado,
-      motivo: liberado
-        ? "Coleta de Jardim/Madeira amanhã (sexta-feira)."
-        : "Jardim e Madeira: liberado apenas na quinta-feira (coleta na sexta)."
-    };
-  }
-
-  const diasDoSetor = DIAS_COLETA_SETOR[setor];
-  if (!diasDoSetor) return { liberado: true, motivo: "Setor não definido para esta rua." };
-
-  const liberado = diasDoSetor.includes(diaAmanha);
-  return {
-    liberado,
-    motivo: liberado
-      ? `Coleta do Setor ${setor} amanhã.`
-      : setor === "A"
-        ? "Setor A: solicite domingo, terça ou quinta (coleta seg/qua/sex)."
-        : "Setor B: solicite segunda, quarta ou sexta (coleta ter/qui/sáb)."
-  };
-}
-
-export function aplicarRegraDiasNosBotoes(setorUsuario = perfilAtual?.setor || null) {
-  document.querySelectorAll(".tiporesiduo button").forEach((btn) => {
-    const dados = extrairDadosBotao(btn);
-    const { liberado, motivo } = podeSolicitarHoje(dados?.nome, setorUsuario);
-    btn.disabled = !liberado;
-    btn.classList.toggle("btn-bloqueado", !liberado);
-    btn.title = motivo;
-  });
-}
-
-async function resolverSetorPorRua(endereco, cidadeIbge) {
-  const ruaLimpa = String(endereco || "").split(",")[0].trim();
-  const ibge = cidadeIbge || "4105607";
-  if (!ruaLimpa) return null;
-  const { data, error } = await supabase
-    .from("ruas_setores")
-    .select("setor")
-    .eq("cidade_ibge", ibge)
-    .ilike("nome_rua", `%${ruaLimpa}%`)
-    .limit(1)
-    .maybeSingle();
-  return error ? null : data?.setor || null;
-}
-
-Object.assign(window, {const DIAS_COLETA_SETOR = { A: [1, 3, 5], B: [2, 4, 6] };
-const DIAS_JARDIM_MADEIRA = [5];
-
-function normalizarSetorTexto(txt = "") {
-  return String(txt).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-}
-
-export function podeSolicitarHoje(tipoResiduo, setor, dataBase = new Date()) {
-  const amanha = new Date(dataBase);
-  amanha.setDate(amanha.getDate() + 1);
-  const diaAmanha = amanha.getDay();
-  const tipo = normalizarSetorTexto(tipoResiduo);
-
-  if (tipo.includes("jardim") || tipo.includes("madeira") || tipo.includes("poda")) {
-    const liberado = DIAS_JARDIM_MADEIRA.includes(diaAmanha);
-    return {
-      liberado,
-      motivo: liberado
-        ? "Coleta de Jardim/Madeira amanhã (sexta-feira)."
-        : "Jardim e Madeira: liberado apenas na quinta-feira (coleta na sexta)."
-    };
-  }
-
-  const diasDoSetor = DIAS_COLETA_SETOR[setor];
-  if (!diasDoSetor) return { liberado: true, motivo: "Setor não definido para esta rua." };
-
-  const liberado = diasDoSetor.includes(diaAmanha);
-  return {
-    liberado,
-    motivo: liberado
-      ? `Coleta do Setor ${setor} amanhã.`
-      : setor === "A"
-        ? "Setor A: solicite domingo, terça ou quinta (coleta seg/qua/sex)."
-        : "Setor B: solicite segunda, quarta ou sexta (coleta ter/qui/sáb)."
-  };
-}
-
-export function aplicarRegraDiasNosBotoes(setorUsuario = perfilAtual?.setor || null) {
-  document.querySelectorAll(".tiporesiduo button").forEach((btn) => {
-    const dados = extrairDadosBotao(btn);
-    const { liberado, motivo } = podeSolicitarHoje(dados?.nome, setorUsuario);
-    btn.disabled = !liberado;
-    btn.classList.toggle("btn-bloqueado", !liberado);
-    btn.title = motivo;
-  });
-}
-
-async function resolverSetorPorRua(endereco, cidadeIbge) {
-  const ruaLimpa = String(endereco || "").split(",")[0].trim();
-  const ibge = cidadeIbge || "4105607";
-  if (!ruaLimpa) return null;
-
-  const { data, error } = await supabase
-    .from("ruas_setores")
-    .select("setor")
-    .eq("cidade_ibge", ibge)
-    .ilike("nome_rua", `%${ruaLimpa}%`)
-    .limit(1)
-    .maybeSingle();
-
-  return error ? null : data?.setor || null;
-}
-
-Object.assign(window, {
-  sairDoSistema: typeof sairDoSistema === "function" ? sairDoSistema : undefined,
-  aplicarRegraDiasNosBotoes,
-  podeSolicitarHoje
+document.addEventListener("DOMContentLoaded", () => {
+  registrarEventosUI();
+  void iniciarApp();
 });
-
-
-  sairDoSistema: typeof sairDoSistema === "function" ? sairDoSistema : undefined,
-  aplicarRegraDiasNosBotoes,
-  podeSolicitarHoje
-});
-
