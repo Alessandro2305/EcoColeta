@@ -1376,3 +1376,44 @@ document.addEventListener("DOMContentLoaded", () => {
   registrarEventosUI();
   void iniciarApp();
 });
+
+function normalizarChaveResiduo(tipo = "") {
+  return normalizarTexto(tipo)
+    .replace(/\s*\/\s*/g, "/")
+    .replace(/\s+/g, " ");
+}
+
+function obterIconePorTipo(tipo, iconeExplicit = null) {
+  if (iconeExplicit) return iconeExplicit;
+
+  const chave = normalizarChaveResiduo(tipo);
+  if (mapaIconesResiduo[chave]) return mapaIconesResiduo[chave];
+
+  // Correspondência parcial para rótulos compostos (ex.: "Coleta de Jardim", "Resíduo Eletrônico")
+  const entrada = Object.entries(mapaIconesResiduo).find(([k]) =>
+    chave.includes(normalizarChaveResiduo(k))
+  );
+  return entrada ? entrada[1] : "fa-box-archive";
+}
+
+function renderizarIconePedido(icone, tipo, isPendente) {
+  const classePosicao = isPendente ? "iconn" : "icon";
+  const iconeResolvido = obterIconePorTipo(tipo, icone);
+  const tipoSeguro = escapeHTML(tipo);
+
+  if (isImagemResiduo(iconeResolvido)) {
+    const srcSeguro = escapeHTML(iconeResolvido);
+    return `
+      <img
+        src="${srcSeguro}"
+        alt="${tipoSeguro}"
+        class="pedido-icone ${classePosicao}"
+        loading="lazy"
+        onerror="this.replaceWith(Object.assign(document.createElement('i'), { className: 'fa-solid fa-box-archive pedido-icone ${classePosicao}', ariaHidden: 'true' }))"
+      >
+    `;
+  }
+
+  const classeFA = iconeResolvido.startsWith("fa-") ? iconeResolvido : `fa-${iconeResolvido}`;
+  return `<i class="fa-solid ${escapeHTML(classeFA)} pedido-icone ${classePosicao}" aria-hidden="true"></i>`;
+}
