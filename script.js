@@ -13,6 +13,9 @@ let sincronizacaoEmAndamento = false;
 let logoutEmAndamento = false;
 let calendarInitialized = false;
 
+const DIAS_COLETA_SETOR = { A: [1, 3, 5], B: [2, 4, 6] };
+const DIAS_JARDIM_MADEIRA = [5];
+
 const mapaIconesResiduo = {
   "móveis velhos": "fa-couch", "moveis velhos": "fa-couch",
   "móveis / eletrodomésticos": "fa-couch", "moveis / eletrodomesticos": "fa-couch",
@@ -56,9 +59,12 @@ const escapeHTML = (v = "") => String(v)
   .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
   .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 
+const normalizarTexto = (txt = "") => String(txt)
+  .toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+
 const isImagemResiduo = (v = "") => v.includes("/") || /\.(png|jpg|jpeg|webp|svg)$/i.test(v.trim());
-const obterIconePorTipo = (tipo, explicit = null) => explicit || mapaIconesResiduo[(tipo || "").toLowerCase().trim()] || "fa-box-archive";
-const isPedidoConcluido = (p) => ["concluído", "concluido"].includes((p?.status || "").toLowerCase().trim());
+const obterIconePorTipo = (tipo, explicit = null) => explicit || mapaIconesResiduo[normalizarTexto(tipo)] || "fa-box-archive";
+const isPedidoConcluido = (p) => ["concluído", "concluido"].includes(normalizarTexto(p?.status));
 
 function formatDateKey(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -115,6 +121,9 @@ export function goToScreen(screenId) {
     const match = (btn.dataset.screen || "") === screenId || (btn.getAttribute("onclick") || "").includes(screenId);
     btn.classList.toggle("active", match);
   });
+  if (screenId === "screen-pontos" || screenId === "screen-recompensas") {
+    void renderizarCentralPontos();
+  }
 }
 
 export function switchTab(button, screenId) {
@@ -145,10 +154,54 @@ function extrairDadosBotao(btn) {
   return { nome, icone };
 }
 
+export function podeSolicitarHoje(tipoResiduo, setor, dataBase = new Date()) {
+  const amanha = new Date(dataBase);
+  amanha.setDate(amanha.getDate() + 1);
+  const diaAmanha = amanha.getDay();
+  const tipo = normalizarTexto(tipoResiduo);
+
+  if (tipo.includes("jardim") || tipo.includes("madeira") || tipo.includes("poda")) {
+    const liberado = DIAS_JARDIM_MADEIRA.includes(diaAmanha);
+    return {
+      liberado,
+      motivo: liberado
+        ? "Coleta de Jardim/Madeira amanhã (sexta-feira)."
+        : "Jardim e Madeira: liberado apenas na quinta-feira (coleta na sexta)."
+    };
+  }
+
+  const diasDoSetor = DIAS_COLETA_SETOR[setor];
+  if (!diasDoSetor) return { liberado: true, motivo: "Setor não definido para esta rua." };
+
+  const liberado = diasDoSetor.includes(diaAmanha);
+  return {
+    liberado,
+    motivo: liberado
+      ? `Coleta do Setor ${setor} amanhã.`
+      : setor === "A"
+        ? "Setor A: solicite domingo, terça ou quinta (coleta seg/qua/sex)."
+        : "Setor B: solicite segunda, quarta ou sexta (coleta ter/qui/sáb)."
+  };
+}
+
+export function aplicarRegraDiasNosBotoes(setorUsuario = perfilAtual?.setor || null) {
+  document.querySelectorAll(".tiporesiduo button").forEach((btn) => {
+    const dados = extrairDadosBotao(btn);
+    const { liberado, motivo } = podeSolicitarHoje(dados?.nome, setorUsuario);
+    btn.disabled = !liberado;
+    btn.classList.toggle("btn-bloqueado", !liberado);
+    btn.title = motivo;
+  });
+}
+
 export function ativarBotao(eventOrElement) {
   eventOrElement?.preventDefault?.();
   const btn = (eventOrElement?.currentTarget || eventOrElement?.target || eventOrElement)?.closest?.(".tiporesiduo button");
   if (!btn) return;
+  if (btn.disabled || btn.classList.contains("btn-bloqueado")) {
+    if (btn.title) mostrarToast(btn.title, "aviso");
+    return;
+  }
   document.querySelectorAll(".tiporesiduo button").forEach((b) => { b.classList.remove("selected"); b.setAttribute("aria-pressed", "false"); });
   btn.classList.add("selected");
   btn.setAttribute("aria-pressed", "true");
@@ -195,8 +248,8 @@ async function carregarPedidosUsuario() {
 }
 
 const getStatusMeta = (p) => {
-  const st = (p?.status || "Pendente").toLowerCase().trim();
-  if (st === "concluído" || st === "concluido") return { classeBadge: "status-confirmed", icone: "fa-check", corCalendario: "blue" };
+  const st = normalizarTexto(p?.status || "Pendente");
+  if (st === "concluido") return { classeBadge: "status-confirmed", icone: "fa-check", corCalendario: "blue" };
   if (st === "em coleta") return { classeBadge: "status-confirmed", icone: "fa-truck", corCalendario: "yellow" };
   return { classeBadge: "status-pending", icone: "fa-clock", corCalendario: "green" };
 };
@@ -243,7 +296,7 @@ function renderizarAtividadesRecentes() {
   if (!pedidosData.length) { el.innerHTML = ""; return; }
   el.innerHTML = pedidosData.slice(0, 3).map((p) => {
     const meta = getStatusMeta(p);
-    return `<div class="schedule-item"><div class="icon-info">${renderizarIconePedido(p.icone, p.tipo, p.status.toLowerCase() === "pendente")}<div><p class="schedule-title">${escapeHTML(p.tipo)}</p><p class="schedule-time">Solicitado em: ${escapeHTML(p.data)}</p></div></div><span class="badge-status ${meta.classeBadge}">${escapeHTML(p.status)} <i class="fa-solid ${meta.icone}" aria-hidden="true"></i></span></div>`;
+    return `<div class="schedule-item"><div class="icon-info">${renderizarIconePedido(p.icone, p.tipo, normalizarTexto(p.status) === "pendente")}<div><p class="schedule-title">${escapeHTML(p.tipo)}</p><p class="schedule-time">Solicitado em: ${escapeHTML(p.data)}</p></div></div><span class="badge-status ${meta.classeBadge}">${escapeHTML(p.status)} <i class="fa-solid ${meta.icone}" aria-hidden="true"></i></span></div>`;
   }).join("");
 }
 
@@ -281,8 +334,7 @@ function renderizarProximaColeta() {
 
 function sincronizarEventosCalendario() {
   Object.keys(sampleEvents).forEach((k) => delete sampleEvents[k]);
-  const todayKey = formatDateKey(today);
-  sampleEvents[todayKey] = ["yellow", "green"];
+  sampleEvents[formatDateKey(today)] = ["yellow", "green"];
   pedidosData.forEach((p) => {
     if (isPedidoConcluido(p)) return;
     const d = normalizarDataPedido(p);
@@ -299,10 +351,10 @@ export function renderizarPedidos(filtro = filtroAtual) {
   filtroAtual = filtro;
   const lista = document.getElementById("fullRequestsList");
   if (lista) {
-    const filtrados = filtro === "todos" ? pedidosData : pedidosData.filter((p) => p.status.toLowerCase() === filtro.toLowerCase());
+    const filtrados = filtro === "todos" ? pedidosData : pedidosData.filter((p) => normalizarTexto(p.status) === normalizarTexto(filtro));
     lista.innerHTML = filtrados.length ? filtrados.map((p) => {
       const meta = getStatusMeta(p);
-      return `<div class="schedule-item"><div class="icon-info">${renderizarIconePedido(p.icone, p.tipo, p.status.toLowerCase() === "pendente")}<div><p class="schedule-title">${escapeHTML(p.tipo)}</p><p class="schedule-time">Solicitado em: ${escapeHTML(p.data)}</p></div></div><div class="schedule-actions"><span class="badge-status ${meta.classeBadge}">${escapeHTML(p.status)} <i class="fa-solid ${meta.icone}" aria-hidden="true"></i></span><button type="button" class="btn-excluir-pedido" onclick="excluirPedido('${escapeHTML(String(p.id))}')" title="Excluir pedido"><i class="fa-solid fa-trash" aria-hidden="true"></i></button></div></div>`;
+      return `<div class="schedule-item"><div class="icon-info">${renderizarIconePedido(p.icone, p.tipo, normalizarTexto(p.status) === "pendente")}<div><p class="schedule-title">${escapeHTML(p.tipo)}</p><p class="schedule-time">Solicitado em: ${escapeHTML(p.data)}</p></div></div><div class="schedule-actions"><span class="badge-status ${meta.classeBadge}">${escapeHTML(p.status)} <i class="fa-solid ${meta.icone}" aria-hidden="true"></i></span><button type="button" class="btn-excluir-pedido" onclick="excluirPedido('${escapeHTML(String(p.id))}')" title="Excluir pedido"><i class="fa-solid fa-trash" aria-hidden="true"></i></button></div></div>`;
     }).join("") : `<p style="text-align:center;color:var(--text-gray);font-size:12px;padding:20px;">Nenhum pedido encontrado.</p>`;
   }
   const contador = document.getElementById("pedidos");
@@ -357,7 +409,8 @@ export async function salvarPedido(event) {
     const { data: inserido, error } = await supabase.from("pontos_coleta").insert([{
       user_id: usuarioAtual.id, tipo_residuo: tipoFinal, preferred_date: dataISO,
       notes: observacao || null, origem, status: "Pendente",
-      cep: perfilAtual?.cep || null, cidade: perfilAtual?.cidade || null, uf: perfilAtual?.uf || null, cidade_ibge: perfilAtual?.cidade_ibge || null
+      cep: perfilAtual?.cep || null, cidade: perfilAtual?.cidade || null, uf: perfilAtual?.uf || null,
+      cidade_ibge: perfilAtual?.cidade_ibge || "4105607", setor: perfilAtual?.setor || null
     }]).select("id, tipo_residuo, preferred_date, notes, origem, status").single();
     if (error) { mostrarToast("Erro ao enviar: " + error.message, "erro"); return; }
     if (inserido) novoPedido = mapearRegistroBancoParaPedido(inserido);
@@ -382,12 +435,29 @@ function aplicarFotoAvatar(url) {
   });
 }
 
+async function resolverSetorPorRua(endereco, cidadeIbge) {
+  const ruaLimpa = String(endereco || "").split(",")[0].trim();
+  const ibge = cidadeIbge || "4105607";
+  if (!ruaLimpa) return null;
+  const { data, error } = await supabase
+    .from("ruas_setores")
+    .select("setor")
+    .eq("cidade_ibge", ibge)
+    .ilike("nome_rua", `%${ruaLimpa}%`)
+    .limit(1)
+    .maybeSingle();
+  return error ? null : data?.setor || null;
+}
+
 async function carregarDadosPerfil(userId, emailAuth) {
   const { data: perfil, error } = await supabase
     .from("perfis")
-    .select("nome, endereco, cep, cidade, uf, cidade_ibge, avatar_url, pontos_eco")
+    .select("nome, endereco, cep, cidade, uf, cidade_ibge, setor, avatar_url, pontos_eco")
     .eq("id", userId).single();
   if (error || !perfil) return;
+  if (!perfil.setor && perfil.endereco) {
+    perfil.setor = await resolverSetorPorRua(perfil.endereco, perfil.cidade_ibge);
+  }
   perfilAtual = perfil;
   const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ""; };
   setVal("nome", perfil.nome); setVal("email", emailAuth); setVal("cep", perfil.cep); setVal("endereco", perfil.endereco);
@@ -399,13 +469,14 @@ async function carregarDadosPerfil(userId, emailAuth) {
   if (headerNome && perfil.nome) headerNome.textContent = perfil.nome;
   if (cardNome && perfil.nome) cardNome.textContent = perfil.nome;
   if (headerEnd && perfil.endereco) headerEnd.textContent = perfil.endereco;
-  if (headerCep) headerCep.textContent = [perfil.cep, perfil.cidade && `${perfil.cidade}/${perfil.uf}`].filter(Boolean).join(" • ");
+  if (headerCep) headerCep.textContent = [perfil.cep, perfil.cidade && `${perfil.cidade}/${perfil.uf}`, perfil.setor && `Setor ${perfil.setor}`].filter(Boolean).join(" • ");
   if (cardEmail && emailAuth) {
     cardEmail.textContent = emailAuth;
     const icon = document.createElement("i"); icon.className = "fa-solid fa-check"; icon.setAttribute("aria-hidden", "true");
     cardEmail.appendChild(icon);
   }
   if (perfil.avatar_url) aplicarFotoAvatar(perfil.avatar_url);
+  aplicarRegraDiasNosBotoes(perfilAtual?.setor || null);
   atualizarMetricasPerfil();
 }
 
@@ -417,9 +488,12 @@ export async function salvarDadosPerfil(event) {
   const novoCep = document.getElementById("cep")?.value.trim();
   const novoEnd = document.getElementById("endereco")?.value.trim();
   const dadosCep = await buscarDadosPorCep(novoCep);
+  const cidadeIbge = dadosCep?.cidade_ibge || perfilAtual?.cidade_ibge || "4105607";
+  const setorResolvido = await resolverSetorPorRua(novoEnd || dadosCep?.endereco, cidadeIbge) || perfilAtual?.setor || null;
   const { error } = await supabase.from("perfis").update({
     nome: novoNome, cep: dadosCep?.cep || novoCep || null, endereco: novoEnd || dadosCep?.endereco || null,
-    cidade: dadosCep?.cidade || perfilAtual?.cidade || null, uf: dadosCep?.uf || perfilAtual?.uf || null, cidade_ibge: dadosCep?.cidade_ibge || perfilAtual?.cidade_ibge || null
+    cidade: dadosCep?.cidade || perfilAtual?.cidade || null, uf: dadosCep?.uf || perfilAtual?.uf || null,
+    cidade_ibge: cidadeIbge, setor: setorResolvido
   }).eq("id", usuarioAtual.id);
   if (error) { mostrarToast("Erro ao salvar: " + error.message, "erro"); return; }
   if (novoEmail && novoEmail !== usuarioAtual.email) await supabase.auth.updateUser({ email: novoEmail }).catch(() => {});
@@ -442,6 +516,55 @@ export async function handleUploadAvatar(event) {
   if (dbErr) { mostrarToast("Foto enviada, erro ao salvar.", "aviso"); return; }
   aplicarFotoAvatar(novaUrl);
   mostrarToast("Foto atualizada!");
+}
+
+export async function carregarExtratoERecompensas() {
+  if (!usuarioAtual?.id) return { extrato: [], recompensas: [], vouchers: [] };
+  const [extratoRes, recompensasRes, vouchersRes] = await Promise.all([
+    supabase.from("pontos_extrato").select("id, acao, delta, descricao, created_at").eq("user_id", usuarioAtual.id).order("created_at", { ascending: false }).limit(20),
+    supabase.from("recompensas").select("id, titulo, descricao, custo_pontos, estoque, estabelecimentos_parceiros(nome, endereco)").eq("ativo", true).order("custo_pontos", { ascending: true }),
+    supabase.from("resgates_pontos").select("id, codigo_voucher, pontos_debitados, status, created_at").eq("user_id", usuarioAtual.id).order("created_at", { ascending: false }).limit(10)
+  ]);
+  return { extrato: extratoRes.data || [], recompensas: recompensasRes.data || [], vouchers: vouchersRes.data || [] };
+}
+
+export async function resgatarRecompensaEco(recompensaId) {
+  if (!usuarioAtual?.id || !recompensaId) return;
+  const { data, error } = await supabase.rpc("resgatar_recompensa", { p_recompensa_id: recompensaId });
+  if (error) { mostrarToast(error.message || "Não foi possível resgatar.", "erro"); return; }
+  const linha = Array.isArray(data) ? data[0] : data;
+  await sincronizarEstadoCidadao(false);
+  await renderizarCentralPontos();
+  mostrarToast(`Voucher gerado: ${linha?.codigo_voucher || "OK"}`);
+  return linha;
+}
+
+export async function renderizarCentralPontos() {
+  const elExtrato = document.getElementById("listaExtratoPontos");
+  const elRecompensas = document.getElementById("listaRecompensasEco");
+  const elVouchers = document.getElementById("listaVouchersEco");
+  if (!elExtrato && !elRecompensas && !elVouchers) return;
+  const { extrato, recompensas, vouchers } = await carregarExtratoERecompensas();
+  const saldoAtual = Number(perfilAtual?.pontos_eco ?? 0);
+  if (elExtrato) {
+    elExtrato.innerHTML = extrato.length
+      ? extrato.map((i) => `<div class="schedule-item"><div><p class="schedule-title">${escapeHTML(i.descricao || i.acao)}</p><p class="schedule-time">${formatarDataBR(String(i.created_at).slice(0, 10))}</p></div><strong>${i.delta > 0 ? `+${i.delta}` : i.delta} pts</strong></div>`).join("")
+      : `<p class="schedule-time">Nenhuma movimentação ainda.</p>`;
+  }
+  if (elRecompensas) {
+    elRecompensas.innerHTML = recompensas.length
+      ? recompensas.map((r) => {
+          const ok = saldoAtual >= r.custo_pontos && r.estoque > 0;
+          const loja = r.estabelecimentos_parceiros?.nome || "Parceiro local";
+          return `<div class="schedule-item"><div><p class="schedule-title">${escapeHTML(r.titulo)}</p><p class="schedule-time">${escapeHTML(loja)} • ${r.custo_pontos} pts • Estoque: ${r.estoque}</p></div><button type="button" ${ok ? "" : "disabled"} onclick="resgatarRecompensaEco('${escapeHTML(r.id)}')">Trocar</button></div>`;
+        }).join("")
+      : `<p class="schedule-time">Nenhuma recompensa cadastrada na sua cidade.</p>`;
+  }
+  if (elVouchers) {
+    elVouchers.innerHTML = vouchers.length
+      ? vouchers.map((v) => `<div class="schedule-item"><div><p class="schedule-title">${escapeHTML(v.codigo_voucher)}</p><p class="schedule-time">${v.pontos_debitados} pts • ${escapeHTML(v.status)}</p></div></div>`).join("")
+      : `<p class="schedule-time">Nenhum voucher emitido.</p>`;
+  }
 }
 
 function renderCalendar() {
@@ -502,7 +625,14 @@ async function assinarRealtimeCidadao(userId) {
       if (payload.eventType === "UPDATE" && payload.new?.status) mostrarToast(`Status: ${payload.new.status}`);
     })
     .on("postgres_changes", { event: "UPDATE", schema: "public", table: "perfis", filter: `id=eq.${userId}` }, (payload) => {
-      if (perfilAtual && payload.new) { perfilAtual.pontos_eco = payload.new.pontos_eco ?? perfilAtual.pontos_eco; atualizarMetricasPerfil(); }
+      if (perfilAtual && payload.new) {
+        perfilAtual.pontos_eco = payload.new.pontos_eco ?? perfilAtual.pontos_eco;
+        if (payload.new.setor && payload.new.setor !== perfilAtual.setor) {
+          perfilAtual.setor = payload.new.setor;
+          aplicarRegraDiasNosBotoes(perfilAtual.setor);
+        }
+        atualizarMetricasPerfil();
+      }
     })
     .subscribe((status) => console.log("[Realtime cidadão]", status));
 }
@@ -518,7 +648,9 @@ async function executarLogoutSeguro() {
 
 Object.assign(window, {
   goToScreen, switchTab, ativarBotao, atualizarItensReporte, filterRequests,
-  excluirPedido, salvarPedido, salvarDadosPerfil, handleUploadAvatar, changeWeek, sairApp: executarLogoutSeguro
+  excluirPedido, salvarPedido, salvarDadosPerfil, handleUploadAvatar, changeWeek,
+  aplicarRegraDiasNosBotoes, resgatarRecompensaEco, renderizarCentralPontos,
+  sairApp: executarLogoutSeguro
 });
 
 document.addEventListener("click", async (e) => {
